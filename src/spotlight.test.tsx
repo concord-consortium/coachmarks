@@ -569,6 +569,36 @@ describe("blockPage", () => {
     expect(document.querySelector("[inert]")).toBeNull();
   });
 
+  it("two engines with blockPage: both usable, page blocked until both are destroyed", async () => {
+    const { engine: first, main } = await startTour({ blockPage: true });
+    // A second engine, created while the first tour is open.
+    const second = makeEngine({ blockPage: true });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await act(async () => {
+      second.highlight({
+        element: makeAnchor(B),
+        popover: { title: "Second" },
+      });
+    });
+    await flushReact();
+    const [rootA, rootB] = screen.getAllByTestId("coachmarks-root");
+    expect(rootA.hasAttribute("inert")).toBe(false);
+    expect(rootB.hasAttribute("inert")).toBe(false);
+    expect(main.hasAttribute("inert")).toBe(true);
+
+    await act(async () => {
+      first.destroy();
+    });
+    expect(main.hasAttribute("inert")).toBe(true);
+    expect(screen.getByText("Second").closest("[inert]")).toBeNull();
+    await act(async () => {
+      second.destroy();
+    });
+    expect(main.hasAttribute("inert")).toBe(false);
+  });
+
   it("leaves elements that were already inert alone", async () => {
     const already = document.createElement("aside");
     already.setAttribute("inert", "");

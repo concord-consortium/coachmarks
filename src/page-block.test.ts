@@ -91,3 +91,65 @@ describe("blockPage", () => {
     expect(a.hasAttribute("inert")).toBe(true);
   });
 });
+
+describe("blockPage with two blocks at once", () => {
+  it("never blocks a blocking container, and unblocks the page only after the last release", async () => {
+    const page = child("main");
+    const a = child();
+    const releaseA = blockPage(a);
+    // B's container is added while A's block is on, so A's observer blocks it...
+    const b = child();
+    await tick();
+    expect(b.hasAttribute("inert")).toBe(true);
+    // ...until B blocks too.
+    const releaseB = blockPage(b);
+    expect(a.hasAttribute("inert")).toBe(false);
+    expect(b.hasAttribute("inert")).toBe(false);
+    expect(page.hasAttribute("inert")).toBe(true);
+
+    releaseA();
+    expect(page.hasAttribute("inert")).toBe(true);
+    expect(b.hasAttribute("inert")).toBe(false);
+    releaseB();
+    expect(page.hasAttribute("inert")).toBe(false);
+  });
+
+  it("works in either release order", () => {
+    const page = child("main");
+    const a = child();
+    const b = child();
+    const releaseA = blockPage(a);
+    const releaseB = blockPage(b);
+    releaseB();
+    expect(page.hasAttribute("inert")).toBe(true);
+    expect(a.hasAttribute("inert")).toBe(false);
+    releaseA();
+    expect(page.hasAttribute("inert")).toBe(false);
+  });
+
+  it("keeps watching body until the last release", async () => {
+    const a = child();
+    const b = child();
+    const releaseA = blockPage(a);
+    const releaseB = blockPage(b);
+    releaseA();
+    const toast = child();
+    await tick();
+    expect(toast.hasAttribute("inert")).toBe(true);
+    releaseB();
+    expect(toast.hasAttribute("inert")).toBe(false);
+  });
+
+  it("releasing one block twice doesn't end the other", () => {
+    const page = child("main");
+    const a = child();
+    const b = child();
+    const releaseA = blockPage(a);
+    const releaseB = blockPage(b);
+    releaseA();
+    releaseA();
+    expect(page.hasAttribute("inert")).toBe(true);
+    releaseB();
+    expect(page.hasAttribute("inert")).toBe(false);
+  });
+});
