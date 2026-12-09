@@ -29,6 +29,29 @@ function defaultsFor(theme: ThemeName): EngineDefaults {
       popoverOffset: 30,
     };
   }
+  if (theme === "datagoat") {
+    // Prototype card: a 1.5px border, a ~14px arrow, a 14px gap to the target, and a
+    // stroked ✕ (the bundled close glyph is a filled polygon).
+    return {
+      arrow: { width: 20, height: 10, strokeWidth: 1.5 },
+      popoverOffset: 14,
+      closeIcon: (
+        <svg
+          className="coachmarks-popover-close-icon"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <line x1="6" y1="6" x2="18" y2="18" />
+          <line x1="18" y1="6" x2="6" y2="18" />
+        </svg>
+      ),
+    };
+  }
   if (theme === "codap") {
     // CODAP's close-tile icon: the theme's hover rule recolors the path with a fill attribute.
     return {

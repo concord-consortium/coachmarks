@@ -1697,3 +1697,91 @@ describe("Popover live region", () => {
     expect(liveRegion()?.textContent).toBe("Done! First");
   });
 });
+
+describe("Popover dot progress (progressStyle)", () => {
+  function renderOnStep(
+    options: EngineOptions,
+    {
+      stepCount = 7,
+      activeIndex = 1,
+      kind = "tour" as "tour" | "highlight",
+    } = {},
+  ) {
+    const anchor = makeAnchorEl();
+    const container = makeContainer();
+    const step: PopoverSpec = { element: anchor, popover: { title: "T" } };
+    const { store } = makeStore(step, options);
+    store.setState((s) => ({
+      ...s,
+      kind,
+      steps: Array.from({ length: stepCount }, () => step),
+      activeIndex,
+    }));
+    render(<Popover store={store} popoverIndex={0} container={container} />);
+    return { container };
+  }
+
+  it("the default style still renders the progress text and no dots", () => {
+    renderOnStep({ showProgress: true }, { stepCount: 3 });
+    const text = screen.getByTestId("coachmarks-popover-progress-text");
+    expect(text.textContent).toBe("2 of 3");
+    expect(text.className).toBe("coachmarks-popover-progress-text");
+    expect(screen.queryByTestId("coachmarks-popover-progress-dots")).toBeNull();
+    expect(
+      screen.queryByTestId("coachmarks-popover-progress-hidden-text"),
+    ).toBeNull();
+  });
+
+  it('"dots" renders one dot per step and marks only the current one', () => {
+    renderOnStep({ showProgress: true, progressStyle: "dots" });
+    const row = screen.getByTestId("coachmarks-popover-progress-dots");
+    const dots = row.querySelectorAll(".coachmarks-popover-progress-dot");
+    expect(dots).toHaveLength(7);
+    const current = row.querySelectorAll(
+      ".coachmarks-popover-progress-dot--current",
+    );
+    expect(current).toHaveLength(1);
+    expect(current[0]).toBe(dots[1]);
+    expect(screen.queryByTestId("coachmarks-popover-progress-text")).toBeNull();
+  });
+
+  it("the dots row is hidden from assistive technology and holds nothing focusable", () => {
+    renderOnStep({ showProgress: true, progressStyle: "dots" });
+    const row = screen.getByTestId("coachmarks-popover-progress-dots");
+    expect(row.getAttribute("aria-hidden")).toBe("true");
+    expect(row.querySelector("button, a, [tabindex]")).toBeNull();
+  });
+
+  it("keeps the step announced in visually hidden text built from progressText", () => {
+    renderOnStep({
+      showProgress: true,
+      progressStyle: "dots",
+      progressText: "Step {{current}} of {{total}}",
+    });
+    const hidden = screen.getByTestId(
+      "coachmarks-popover-progress-hidden-text",
+    );
+    expect(hidden.textContent).toBe("Step 2 of 7");
+    expect(hidden.classList.contains("coachmarks-visually-hidden")).toBe(true);
+    expect(hidden.closest("[aria-hidden]")).toBeNull();
+  });
+
+  it("renders no progress without showProgress", () => {
+    renderOnStep({ progressStyle: "dots" });
+    expect(screen.queryByTestId("coachmarks-popover-progress-dots")).toBeNull();
+    expect(
+      screen.queryByTestId("coachmarks-popover-progress-hidden-text"),
+    ).toBeNull();
+  });
+
+  it("renders no progress in a one-off highlight()", () => {
+    renderOnStep(
+      { showProgress: true, progressStyle: "dots" },
+      { stepCount: 1, activeIndex: 0, kind: "highlight" },
+    );
+    expect(screen.queryByTestId("coachmarks-popover-progress-dots")).toBeNull();
+    expect(
+      screen.queryByTestId("coachmarks-popover-progress-hidden-text"),
+    ).toBeNull();
+  });
+});

@@ -478,7 +478,14 @@ function PopoverContent({
   const isFirst = activeIndex === 0;
   const isLast = activeIndex === stepsLength - 1;
   const showButtons = opts.showButtons ?? ["next", "previous", "close"];
-  const showPrev = showButtons.includes("previous") && !isFirst && !actionGated;
+  // showPreviousOnFirstStep: on the first step, Previous hands back to the app
+  // (onPreviousFromFirstStep) instead of moving. Gated tours never show Previous.
+  const previousLeavesTour =
+    isFirst && (opts.showPreviousOnFirstStep ?? false) && !actionGated;
+  const showPrev =
+    showButtons.includes("previous") &&
+    (!isFirst || previousLeavesTour) &&
+    !actionGated;
   const targetUnclickable = useTargetUnclickable(
     anchored ? (spec as AnchoredPopover).element : null,
   );
@@ -490,6 +497,11 @@ function PopoverContent({
   const focusNone = (opts.initialFocus ?? "popover") === "none";
   const nextBtnRef = useRef<HTMLButtonElement>(null);
   const movePrevious = () => {
+    if (previousLeavesTour) {
+      previousToByStore.delete(store);
+      store.getSnapshot().callbacks.onPreviousFromFirstStep?.();
+      return;
+    }
     const active = document.activeElement;
     const inThisTour =
       !!active?.closest(".coachmarks-popover") && container.contains(active);
@@ -832,18 +844,53 @@ function PopoverContent({
           )}
           {isPrimary && (
             <div className="coachmarks-popover-buttons">
-              {opts.showProgress && kind === "tour" && (
-                <div
-                  className="coachmarks-popover-progress-text"
-                  data-testid="coachmarks-popover-progress-text"
-                >
-                  {renderProgressText(
-                    opts.progressText,
-                    activeIndex + 1,
-                    stepsLength,
-                  )}
-                </div>
-              )}
+              {opts.showProgress &&
+                kind === "tour" &&
+                opts.progressStyle === "dots" && (
+                  <>
+                    <div
+                      className="coachmarks-popover-progress-dots"
+                      aria-hidden="true"
+                      data-testid="coachmarks-popover-progress-dots"
+                    >
+                      {Array.from({ length: stepsLength }, (_, i) => (
+                        <span
+                          // biome-ignore lint/suspicious/noArrayIndexKey: one dot per step; the index is the identity.
+                          key={i}
+                          className={clsx(
+                            "coachmarks-popover-progress-dot",
+                            i === activeIndex &&
+                              "coachmarks-popover-progress-dot--current",
+                          )}
+                        />
+                      ))}
+                    </div>
+                    <span
+                      className="coachmarks-visually-hidden"
+                      data-testid="coachmarks-popover-progress-hidden-text"
+                    >
+                      {renderProgressText(
+                        opts.progressText,
+                        activeIndex + 1,
+                        stepsLength,
+                      )}
+                    </span>
+                  </>
+                )}
+              {opts.showProgress &&
+                kind === "tour" &&
+                opts.progressStyle !== "dots" && (
+                  <div
+                    className="coachmarks-popover-progress-text"
+                    data-testid="coachmarks-popover-progress-text"
+                  >
+                    {renderProgressText(
+                      opts.progressText,
+                      activeIndex + 1,
+                      stepsLength,
+                    )}
+                  </div>
+                )}
               <div className="coachmarks-popover-button-group">
                 {showPrev && (
                   <button

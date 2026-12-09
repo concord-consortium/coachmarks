@@ -11,8 +11,11 @@ export type {
   EngineLifecycleState,
   EngineOptions,
   EngineStep,
+  FullWidthOptions,
   PopoverGroup,
   PopoverSpec,
+  RingRect,
   SelectorPopover,
+  SpotlightOptions,
   ViewportPopover,
 } from "./types";

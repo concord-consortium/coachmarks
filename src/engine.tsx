@@ -60,6 +60,7 @@ export function createCoachmarksEngine(
     onDestroyed,
     onCancelRequested,
     onPopoverDismissed,
+    onPreviousFromFirstStep,
     ...rawOptions
   } = args;
 
@@ -88,6 +89,7 @@ export function createCoachmarksEngine(
       onDestroyed,
       onCancelRequested,
       onPopoverDismissed,
+      onPreviousFromFirstStep,
     },
     refreshTick: 0,
     preFocusAnchor: null,

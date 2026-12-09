@@ -78,6 +78,32 @@
   white-space: nowrap;
 }
 
+/* progressStyle: "dots" — one dot per step. A long tour wraps to more rows instead of
+ * pushing the buttons out of the popover. The neutral default draws the dots in the
+ * popover's text color (faded except for the current step), so every theme shows them;
+ * a theme can set its own size and colors. */
+.coachmarks-popover-progress-dots {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: 6px;
+  align-content: center;
+}
+
+.coachmarks-popover-progress-dot {
+  display: block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: color-mix(in srgb, currentColor 35%, transparent);
+}
+
+.coachmarks-popover-progress-dot--current {
+  background-color: currentColor;
+}
+
 .coachmarks-visually-hidden {
   position: absolute;
   width: 1px;

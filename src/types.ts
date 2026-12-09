@@ -32,6 +32,16 @@ export type AnchoredPopoverContent = PopoverContentBase & {
   anchorOffset?: { x?: number; y?: number };
 };
 
+/** A rectangle in viewport coordinates (px), as returned by a step's `ringRect`. `radius`
+ *  sets the corner radius of what is drawn; omit it to keep the default. */
+export type RingRect = {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+  radius?: number;
+};
+
 export type AnchoredPopover = {
   element: HTMLElement;
   /** Element the outline (focus) ring is drawn around. Defaults to `element`.
@@ -39,6 +49,11 @@ export type AnchoredPopover = {
    *  anchor/center the popover over a small inner icon while ringing its larger
    *  interactive container. */
   ringElement?: HTMLElement;
+  /** Adjusts the rectangle the outline ring (or spotlight) is drawn at for this step.
+   *  Receives the measured rect (already padded for a spotlight, or outset for a plain
+   *  ring) and returns the rect and optional corner radius to draw. Use it for pill-shaped
+   *  controls or edge adjustments. */
+  ringRect?: (rect: DOMRect) => RingRect;
   /** Action-gated advance: advance when `advanceOn.event` fires on `element`.
    *  Honored only in an `actionGated` engine; ignored otherwise. */
   advanceOn?: AdvanceTrigger;
@@ -60,6 +75,8 @@ export type SelectorPopover = {
   target: string;
   /** Selector for the outline-ring target. Defaults to `target`. */
   ringTarget?: string;
+  /** See `AnchoredPopover.ringRect`. */
+  ringRect?: (rect: DOMRect) => RingRect;
   advanceOn?: AdvanceTrigger;
   popover?: AnchoredPopoverContent;
   initialFocus?: boolean;
@@ -110,6 +127,24 @@ export type PopoverGroup = {
 
 export type EngineStep = PopoverSpec | PopoverGroup;
 
+/** Spacing for `layout: "full-width"`, in px. */
+export type FullWidthOptions = {
+  /** Gap between the card and each side of the boundary. Default 12. */
+  inset?: number;
+  /** Gap between the card and its target. Default 14. */
+  gap?: number;
+  /** Closest the card may come to the boundary's top. Default 10. */
+  topPadding?: number;
+};
+
+/** Shape of the spotlight drawn by `spotlight`, in px. */
+export type SpotlightOptions = {
+  /** Space between the target and the spotlight's edge. Default 6. */
+  padding?: number;
+  /** The spotlight's corner radius. Default 10. */
+  radius?: number;
+};
+
 export interface EngineOptions {
   /** Action-gated tour: steps advance on the student's action (`advanceOn` / imperative
    *  `moveNext()`), not passive buttons. Hides Next/Previous on intermediate steps (the
@@ -135,6 +170,39 @@ export interface EngineOptions {
   showButtons?: ("next" | "previous" | "close")[];
   disableButtons?: ("next" | "previous")[];
   showProgress?: boolean;
+  /** How `showProgress` shows progress in a tour:
+   *  - "text" (default): the `progressText` string, e.g. "2 of 5".
+   *  - "dots": one dot per step, the current one highlighted. The dots are hidden from
+   *    assistive technology; visually hidden `progressText` next to them keeps the step
+   *    announced. */
+  progressStyle?: "text" | "dots";
+  /** Show Previous on the first step of a tour. There, Previous (and ArrowLeft) calls
+   *  `onPreviousFromFirstStep` and does nothing else. Ignored in an `actionGated` engine.
+   *  Default false. */
+  showPreviousOnFirstStep?: boolean;
+  /** How anchored popovers are placed:
+   *  - "floating" (default): next to the target, positioned by floating-ui.
+   *  - "full-width": a card as wide as `boundary` (minus `fullWidth.inset` on each side),
+   *    below its target if it fits, otherwise above. A step with no target is centered in
+   *    the boundary. Dragging is off. */
+  layout?: "floating" | "full-width";
+  /** The element `layout: "full-width"` measures against (e.g. the app's scrolling
+   *  column). Required for that layout; read when each step mounts. */
+  boundary?: () => HTMLElement | null;
+  /** Spacing for `layout: "full-width"`. */
+  fullWidth?: FullWidthOptions;
+  /** Turn the primary popover's outline ring into a spotlight that dims everything
+   *  outside it and moves smoothly from step to step. Drawn even when `showOutlineRing`
+   *  is false. `true` is `{ padding: 6, radius: 10 }`. Default false. */
+  spotlight?: boolean | SpotlightOptions;
+  /** Make the rest of the page `inert` (no clicks, no focus, hidden from assistive
+   *  technology) from the first step until `destroy()`. The popover is then announced
+   *  as a modal dialog. Default false. */
+  blockPage?: boolean;
+  /** Decorative element placed on the spotlight's top edge, moving with it. Drawn only
+   *  with `spotlight`. Renders in the library's own React root, so it can't use the host
+   *  app's React context. */
+  perch?: ReactNode;
   /** Draw the outline (focus) ring around each anchored popover's ring target.
    *  Default true. Set false to suppress the ring entirely (popover + arrow still
    *  render). */
@@ -207,6 +275,10 @@ export interface EngineCallbacks {
   /** Called when an individual popover is dismissed under "individual" mode. Index 0 is the
    *  primary; 1+ are companions. Does not fire under "group" mode or for involuntary hides. */
   onPopoverDismissed?: (popoverIndex: number, step: EngineStep) => void;
+  /** Called when the user presses Previous (or ArrowLeft) on the first step of a tour
+   *  under `showPreviousOnFirstStep`. The tour doesn't move; the app decides what to do
+   *  (e.g. close the tour and return to its help card). */
+  onPreviousFromFirstStep?: () => void;
 }
 
 export interface CreateCoachmarksEngineArgs
