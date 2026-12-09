@@ -331,6 +331,11 @@ function PopoverContent({
   // effects below so re-entrant highlight() to a new spec retriggers them even when
   // the activeIndex value is unchanged (0 → 0).
   const seqId = useStore(store, (s) => s.seqId);
+  // How many popovers the step shows now (a group's dismissed companions don't count).
+  const shownPopovers = useStore(
+    store,
+    (s) => s.currentPopovers.length - s.dismissedPopoverIndices.size,
+  );
   const dismissBehavior = useStore(store, (s) =>
     s.currentStep ? dismissBehaviorOf(s.currentStep) : "group",
   );
@@ -986,9 +991,12 @@ function PopoverContent({
         style={inlineStyles}
         // biome-ignore lint/a11y/useSemanticElements: <dialog> would introduce top-layer / ::backdrop / inert behavior that conflicts with FloatingPortal positioning; <div role="dialog" aria-modal="false"> gives the SR semantic without those side effects.
         role="dialog"
-        // A blocked page (`blockPage`) really is modal to the user, so say so; otherwise
-        // the dialog is non-modal.
-        aria-modal={isPrimary && opts.blockPage ? "true" : "false"}
+        // A blocked page (`blockPage`) really is modal to the user, so say so, but only
+        // when the step shows this one popover: in a group step, a modal primary would put
+        // its still-usable companions out of reach. Otherwise the dialog is non-modal.
+        aria-modal={
+          isPrimary && opts.blockPage && shownPopovers === 1 ? "true" : "false"
+        }
         {...(hasTitle
           ? { "aria-labelledby": titleId }
           : { "aria-label": ariaLabelOption })}
