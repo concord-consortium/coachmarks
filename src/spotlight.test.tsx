@@ -383,6 +383,10 @@ describe("perch", () => {
     expect(css).toMatch(
       /\.coachmarks-spotlight-perch \* \{\s*pointer-events: none;\s*\}/,
     );
+    // The content keeps its own size, so it stays on the line over a narrow target.
+    expect(css).toMatch(
+      /\.coachmarks-spotlight-perch > \* \{\s*flex: none;\s*\}/,
+    );
   });
 
   it("is never negative in width", async () => {

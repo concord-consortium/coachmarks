@@ -251,6 +251,13 @@
   pointer-events: none;
 }
 
+/* The content keeps its own size. On a target narrower than it, it overflows evenly on
+ * both sides instead of shrinking: a shrunken SVG would scale its drawing down and lift it
+ * off the line. */
+.coachmarks-spotlight-perch > * {
+  flex: none;
+}
+
 /* It glides with the spotlight between steps, on the same timing. */
 .coachmarks-spotlight-perch.coachmarks-outline-ring--moving {
   transition-property: top, left, width;
