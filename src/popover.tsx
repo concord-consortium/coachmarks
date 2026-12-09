@@ -501,10 +501,14 @@ function PopoverContent({
   const isFirst = activeIndex === 0;
   const isLast = activeIndex === stepsLength - 1;
   const showButtons = opts.showButtons ?? ["next", "previous", "close"];
-  // showPreviousOnFirstStep: on the first step, Previous hands back to the app
-  // (onPreviousFromFirstStep) instead of moving. Gated tours never show Previous.
+  // showPreviousOnFirstStep: on the first step of a tour, Previous hands back to the app
+  // (onPreviousFromFirstStep) instead of moving. A one-off highlight() has no tour to
+  // leave, and gated tours never show Previous.
   const previousLeavesTour =
-    isFirst && (opts.showPreviousOnFirstStep ?? false) && !actionGated;
+    kind === "tour" &&
+    isFirst &&
+    (opts.showPreviousOnFirstStep ?? false) &&
+    !actionGated;
   const showPrev =
     showButtons.includes("previous") &&
     (!isFirst || previousLeavesTour) &&

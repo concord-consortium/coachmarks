@@ -1638,6 +1638,23 @@ describe("Previous on the first step (showPreviousOnFirstStep)", () => {
     expect(title()).toBe("One");
   });
 
+  it("a one-off highlight() ignores the option: no Previous, and ArrowLeft does nothing", async () => {
+    const onPreviousFromFirstStep = vi.fn();
+    const engine = createCoachmarksEngine({
+      showPreviousOnFirstStep: true,
+      onPreviousFromFirstStep,
+    });
+    engines.push(engine);
+    await act(async () => {
+      engine.highlight({ element: makeAnchor(), popover: { title: "Hi" } });
+    });
+    await flushReact();
+    expect(prevBtn()).toBeNull();
+    await pressArrowLeft();
+    expect(onPreviousFromFirstStep).not.toHaveBeenCalled();
+    expect(title()).toBe("Hi");
+  });
+
   it("an action-gated tour ignores the option: no Previous, and ArrowLeft does nothing", async () => {
     const onPreviousFromFirstStep = vi.fn();
     await driveTwoSteps({
