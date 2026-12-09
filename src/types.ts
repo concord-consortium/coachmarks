@@ -145,6 +145,15 @@ export type SpotlightOptions = {
   radius?: number;
 };
 
+/** Passed to `EngineOptions.scrollToTarget`. */
+export interface ScrollToTargetContext {
+  /** Whether to animate the scroll: false when `smoothScroll` is false or the user
+   *  prefers reduced motion. */
+  smooth: boolean;
+  /** The primary popover element, or null if it hasn't mounted yet. */
+  getPopover: () => HTMLElement | null;
+}
+
 export interface EngineOptions {
   /** Action-gated tour: steps advance on the student's action (`advanceOn` / imperative
    *  `moveNext()`), not passive buttons. Hides Next/Previous on intermediate steps (the
@@ -213,6 +222,15 @@ export interface EngineOptions {
   allowClose?: boolean;
   animate?: boolean;
   smoothScroll?: boolean;
+  /** Replace the library's step-entry scroll (`scrollIntoView({ block: "nearest" })`) with
+   *  your own, for example to center each target. Called once per anchored step entry,
+   *  instead of the default; viewport steps don't scroll either way. `ctx.smooth` is false
+   *  when `smoothScroll` is false or the user prefers reduced motion. `ctx.getPopover()`
+   *  returns the primary popover element, or null before it exists (on the first step, read
+   *  it a frame later), e.g. to allow for the card's height. With `layout: "full-width"`, a
+   *  step's card waits for its target to stop moving (up to 1s) before it is placed, so a
+   *  custom scroll should finish within that time. */
+  scrollToTarget?: (el: HTMLElement, ctx: ScrollToTargetContext) => void;
   popoverOffset?: number;
   progressText?: string;
   nextBtnText?: string;

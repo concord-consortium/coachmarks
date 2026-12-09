@@ -28,6 +28,7 @@ Design rules:
   | `spotlight` | `boolean \| { padding?: number; radius?: number }` | `false` (`true` = `{ padding: 6, radius: 10 }`) |
   | `blockPage` | `boolean` | `false` |
   | `perch` | `ReactNode` | none (drawn only with `spotlight`) |
+  | `scrollToTarget` | `(el, { smooth, getPopover }) => void` | none (the library's own scroll) |
 
   Names are proposals; see Open Questions in [requirements.md](requirements.md).
 - **Theme-agnostic core.** Structure goes in `base.css` with neutral defaults; DataGOAT colors and fonts go only in `styles/datagoat.css`.
@@ -214,6 +215,20 @@ Why not floating-ui: the card must persist across steps with and without a targe
 Add "Spotlight", "Block page" (with a click counter on the mock page) and "Perch" (a placeholder SVG) toggles to the DataGOAT section. Check each alone and all of them together with the Phase 1 and 2 options, as DataGOAT will use them, including the step without a target.
 
 **Review checkpoint 3:** the staged changes, plus every toggle together in the demo.
+
+### Addition after Phase 4 - App-controlled scrolling
+
+**Summary**: Requested by DGT-107 after Phase 4 was done. An optional `scrollToTarget` replaces the library's step-entry `scrollTargetIntoView` call, so DataGOAT can port the prototype's `scrollDeltaFor`. The full-width hold already waits for any target movement to stop (3 stable frames, up to 1s), so an app-driven scroll needs no other change; the prototype's eased scroll takes 0.42s.
+
+**Files affected**:
+- `src/types.ts`: `scrollToTarget?: (el: HTMLElement, ctx: ScrollToTargetContext) => void` on `EngineOptions`; the `ScrollToTargetContext` type (`smooth`, `getPopover`).
+- `src/index.ts`: export `ScrollToTargetContext`.
+- `src/popover.tsx`: the step-entry scroll effect calls `opts.scrollToTarget` when set, otherwise `scrollTargetIntoView` as before. `getPopover` reads a ref, because the popover may mount after the scroll starts.
+- `README.md`: the option, in the Behavior list and the full-width section.
+
+**Estimated diff size**: ~25 lines + tests + docs.
+
+**Tests** (`popover.test.tsx`): called once per step entry instead of the default (not on `refresh()`; again on a new step); `smooth` is false with `smoothScroll: false`; `getPopover()` returns the popover once mounted. The existing scroll tests cover the unchanged default.
 
 ### Phase 4 - In-app check, docs, and version
 

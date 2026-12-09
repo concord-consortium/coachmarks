@@ -17,7 +17,8 @@ Opt-in additions to `@concord-consortium/coachmarks` so DataGOAT's onboarding to
 4. **Previous on the first step**, handed back to the app;
 5. **page dimming** with a highlight that moves smoothly between steps;
 6. **blocking the page** behind the tour;
-7. a **perch** on the highlight's top edge where the app can place its own element (DataGOAT's goat).
+7. a **perch** on the highlight's top edge where the app can place its own element (DataGOAT's goat);
+8. **app-controlled scrolling** to each step's target.
 
 Every feature is off by default. Existing Hazbot and CODAP tours must look and behave exactly as before.
 
@@ -111,6 +112,15 @@ An opt-in layout, measured against a host-supplied boundary element (DataGOAT pa
 - The perch is drawn **over** the card where they overlap (when the card is above the target, its arrow meets the spotlight's top edge), as in the prototype. It never blocks clicks: the card's buttons under it stay usable.
 - The perch is decorative (`aria-hidden`).
 - It renders in the library's own React root, so its content can't depend on the host app's React context. The README must say so.
+
+### 8. App-controlled scrolling
+
+Added after the first seven were built, for DGT-107.
+
+- An opt-in setting lets the app scroll each step's target into view itself, in place of the library's "just enough to be visible" scroll. DataGOAT puts each target about a third of the way down its scrolling column, and puts a tall target's first line just below the card, as the prototype does (`scrollDeltaFor`, `index.html` ~9990-10037).
+- The app is told whether to animate (not when `smoothScroll` is off or the user prefers reduced motion) and can read the card's element to allow for its height.
+- It's called once per step with a target, never on `refresh()`.
+- Without the setting, scrolling is unchanged.
 
 ### Cross-cutting
 

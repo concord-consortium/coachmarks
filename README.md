@@ -235,6 +235,15 @@ engine.drive([
   `"popover"`; and when a companion popover that has focus is removed, focus moves to the
   primary popover. Two engines that both block the page share one block, which ends when the
   last of them is destroyed. Leave it off for action-gated tours, whose steps need the page.
+- **Your own scrolling** (`scrollToTarget`): the library scrolls each step's target into
+  view with `scrollIntoView({ block: "nearest" })`. Pass `scrollToTarget(el, { smooth,
+  getPopover })` to do it yourself instead, for example to put the target a third of the
+  way down a scrolling column. It's called once per anchored step entry. `smooth` is
+  false when `smoothScroll` is false or the user prefers reduced motion. `getPopover()`
+  returns the primary popover element (null on the first step until it mounts; read it a
+  frame later), so you can allow for the card's height. The full-width card waits for the
+  target to stop moving, up to 1 second, before it is placed, so finish the scroll within
+  that time.
 - **Perch** (`perch`, with `spotlight`): your element stands on the spotlight's top edge,
   centered along its straight part, and moves with it. It is drawn over the card where
   they overlap, never takes clicks, and is `aria-hidden`. `--coachmarks-perch-width`
@@ -339,6 +348,7 @@ Returns an `EngineHandle`. All options are optional.
 - `allowClose?: boolean` — allow close via button or Escape. Default `true`.
 - `animate?: boolean` — `false` disables popover animations.
 - `smoothScroll?: boolean` — smooth `scrollIntoView`. Default `true`. Forced to `auto` under `prefers-reduced-motion: reduce`.
+- `scrollToTarget?: (el, { smooth, getPopover }) => void` — replace the step-entry scroll with your own. See [Full-width tours with a spotlight](#full-width-tours-with-a-spotlight).
 - `popoverOffset?: number` — distance (px) between anchor and popover. Default `10`.
 - `draggable?: boolean` — allow pointer drag on anchored popovers. Default `true`. A draggable popover sets `touch-action: none`, so a pan or pinch-zoom that starts on it drags the popover instead.
 

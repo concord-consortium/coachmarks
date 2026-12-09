@@ -342,6 +342,9 @@ function PopoverContent({
 
   const arrowRef = useRef<SVGSVGElement>(null);
   const [popoverEl, setPopoverEl] = useState<HTMLElement | null>(null);
+  // Read lazily by a consumer's scrollToTarget (the element may mount after the scroll starts).
+  const popoverElRef = useRef<HTMLElement | null>(null);
+  popoverElRef.current = popoverEl;
   const titleId = useId();
   const descriptionId = useId();
 
@@ -702,8 +705,16 @@ function PopoverContent({
   // biome-ignore lint/correctness/useExhaustiveDependencies: only retrigger on step change.
   useEffect(() => {
     if (!anchored) return;
+    const target = (spec as AnchoredPopover).element;
+    if (opts.scrollToTarget) {
+      opts.scrollToTarget(target, {
+        smooth: (opts.smoothScroll ?? true) && !prefersReducedMotion,
+        getPopover: () => popoverElRef.current,
+      });
+      return;
+    }
     scrollTargetIntoView(
-      (spec as AnchoredPopover).element,
+      target,
       opts.smoothScroll ?? true,
       prefersReducedMotion,
     );

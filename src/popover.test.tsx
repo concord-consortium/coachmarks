@@ -379,6 +379,65 @@ describe("Popover", () => {
     expect(scrollTargetIntoView).toHaveBeenCalledTimes(2);
   });
 
+  it("scrollToTarget replaces the default scroll, once per step entry", () => {
+    const anchor1 = makeAnchorEl();
+    const anchor2 = makeAnchorEl({
+      left: 300,
+      top: 100,
+      width: 50,
+      height: 30,
+    });
+    const container = makeContainer();
+    const scrollToTarget = vi.fn();
+    const step1: PopoverSpec = { element: anchor1, popover: { title: "A" } };
+    const step2: PopoverSpec = { element: anchor2, popover: { title: "B" } };
+    const { store } = makeStore(step1, { scrollToTarget });
+    render(<Popover store={store} popoverIndex={0} container={container} />);
+    expect(scrollToTarget).toHaveBeenCalledTimes(1);
+    expect(scrollToTarget.mock.calls[0][0]).toBe(anchor1);
+    expect(scrollToTarget.mock.calls[0][1].smooth).toBe(true);
+    expect(scrollTargetIntoView).not.toHaveBeenCalled();
+    // refresh() doesn't scroll again.
+    act(() => {
+      store.setState((s) => ({ ...s, refreshTick: s.refreshTick + 1 }));
+    });
+    expect(scrollToTarget).toHaveBeenCalledTimes(1);
+    // A new step does.
+    act(() => {
+      store.setState((s) => ({
+        ...s,
+        steps: [step2],
+        currentStep: step2,
+        currentPopovers: [step2],
+        seqId: s.seqId + 1,
+      }));
+    });
+    expect(scrollToTarget).toHaveBeenCalledTimes(2);
+    expect(scrollToTarget.mock.calls[1][0]).toBe(anchor2);
+    expect(scrollTargetIntoView).not.toHaveBeenCalled();
+  });
+
+  it("scrollToTarget gets smooth: false when smoothScroll is false", () => {
+    const anchor = makeAnchorEl();
+    const container = makeContainer();
+    const scrollToTarget = vi.fn();
+    const step: PopoverSpec = { element: anchor, popover: { title: "T" } };
+    const { store } = makeStore(step, { scrollToTarget, smoothScroll: false });
+    render(<Popover store={store} popoverIndex={0} container={container} />);
+    expect(scrollToTarget.mock.calls[0][1].smooth).toBe(false);
+  });
+
+  it("scrollToTarget's getPopover returns the popover once it has mounted", () => {
+    const anchor = makeAnchorEl();
+    const container = makeContainer();
+    const scrollToTarget = vi.fn();
+    const step: PopoverSpec = { element: anchor, popover: { title: "T" } };
+    const { store } = makeStore(step, { scrollToTarget });
+    render(<Popover store={store} popoverIndex={0} container={container} />);
+    const { getPopover } = scrollToTarget.mock.calls[0][1];
+    expect(getPopover()).toBe(screen.getByTestId("coachmarks-popover"));
+  });
+
   it("viewport-positioned popover has no anchor, renders with fixed positioning", () => {
     const container = makeContainer();
     const step: PopoverSpec = {
