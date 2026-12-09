@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 // fails to load with a module-resolution error before any test runs.
 import "@concord-consortium/coachmarks/styles/hazbot";
 import "@concord-consortium/coachmarks/styles/codap";
+import "@concord-consortium/coachmarks/styles/datagoat";
 // The same stylesheets with a .css suffix, for apps whose TypeScript checks side-effect
 // imports (noUncheckedSideEffectImports): a bundler's `*.css` declaration covers them.
 import "@concord-consortium/coachmarks/styles/hazbot.css";
