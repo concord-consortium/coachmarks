@@ -105,10 +105,13 @@ function OutlineRing({
   const reducedMotion = prefersReducedMotion || opts.animate === false;
   const [moving, setMoving] = useState(false);
   const settleTimer = useRef<number | undefined>(undefined);
-  const firstStepKey = useRef(stepKey);
+  // The step this ring last showed. It starts as the step the ring mounted on, so a new
+  // ring appears in place; any later step change, including back to that first step, glides.
+  const prevStepKey = useRef(stepKey);
   useEffect(() => {
-    if (!isSpotlight || stepKey === firstStepKey.current) return;
-    setMoving(true);
+    if (stepKey === prevStepKey.current) return;
+    prevStepKey.current = stepKey;
+    if (isSpotlight) setMoving(true);
   }, [isSpotlight, stepKey]);
   useEffect(() => {
     void rect;

@@ -263,6 +263,32 @@ describe("spotlight", () => {
     );
   });
 
+  it("glides back to the first step too", async () => {
+    const engine = makeEngine({ spotlight: true });
+    await act(async () => {
+      engine.drive([
+        { element: makeAnchor(A), popover: { title: "One" } },
+        { element: makeAnchor(B), popover: { title: "Two" } },
+      ]);
+    });
+    await flushReact();
+    const s = spotlight() as HTMLElement;
+    await act(async () => {
+      engine.moveNext();
+    });
+    await flushReact();
+    // Let the glide to step 2 finish.
+    await wait(600);
+    expect(s.classList.contains("coachmarks-outline-ring--moving")).toBe(false);
+    await act(async () => {
+      engine.movePrevious();
+    });
+    await flushReact();
+    expect(spotlight()).toBe(s);
+    expect(s.style.top).toBe("94px");
+    expect(s.classList.contains("coachmarks-outline-ring--moving")).toBe(true);
+  });
+
   it("adds the reduced-motion class under prefers-reduced-motion", async () => {
     vi.spyOn(window, "matchMedia").mockImplementation(
       (query: string) =>
