@@ -99,6 +99,7 @@ An opt-in layout, measured against a host-supplied boundary element (DataGOAT pa
 - Elements that were already `inert` before the tour are left alone.
 - While the page is blocked, the popover is announced as a modal dialog (`aria-modal="true"`), since that's now true. Otherwise `aria-modal` stays `"false"`.
 - A group step shows several popovers, and marking one of them modal would tell assistive technology that the others are out of reach while they are still usable. So `aria-modal="true"` is set only when the step shows a single popover; a group step keeps `"false"` on every popover, and `inert` still hides the page.
+- While the page is blocked, focus is inside the tour. When a step starts and focus isn't already in one of its popovers, it moves into the popover, also under `initialFocus: "none"` (which then acts like `"popover"`); `"first-button"` keeps focusing the first button. Otherwise focus could be left on `<body>`, outside the dialog, once the element that had it becomes inert. Action-gated tours keep their own focus rule (and shouldn't use `blockPage`).
 - Off by default: Hazbot's action-gated tours need the page to stay clickable.
 
 ### 7. Perch

@@ -636,7 +636,18 @@ function PopoverContent({
   useEffect(() => {
     if (!popoverEl) return;
     if (!shouldFocus) return;
-    if (initialFocus === "none") return;
+    if (initialFocus === "none") {
+      // A blocked page (`blockPage`) is modal, so focus must be inside the tour: the
+      // element that had it may have just become inert, leaving it on <body>. Move it
+      // into the popover unless it's already in the tour. The dialog then announces
+      // itself, so the step's live-region announcement stays silent.
+      const active = document.activeElement;
+      if (opts.blockPage && !actionGated && !container.contains(active)) {
+        popoverEl.focus({ preventScroll: true });
+        focusPulledForStep.current = stepKey;
+      }
+      return;
+    }
     if (initialFocus === "popover") {
       if (!popoverEl.hasAttribute("tabindex")) {
         popoverEl.setAttribute("tabindex", "-1");
@@ -658,7 +669,17 @@ function PopoverContent({
         }
       }
     }
-  }, [popoverEl, initialFocus, shouldFocus, activeIndex, seqId, degradeSeq]);
+  }, [
+    popoverEl,
+    initialFocus,
+    shouldFocus,
+    activeIndex,
+    seqId,
+    degradeSeq,
+    opts.blockPage,
+    actionGated,
+    container,
+  ]);
 
   // Scroll-into-view (anchored only) — runs on every step transition.
   // Intentionally NOT keyed on `opts.smoothScroll` — changing the option mid-step

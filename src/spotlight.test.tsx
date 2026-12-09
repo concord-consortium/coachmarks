@@ -621,6 +621,60 @@ describe("blockPage", () => {
     expect(dialog().getAttribute("aria-modal")).toBe("true");
   });
 
+  describe('with initialFocus: "none"', () => {
+    async function startFromPageButton(args: CreateCoachmarksEngineArgs) {
+      const { button } = pageContent();
+      button.focus();
+      expect(document.activeElement).toBe(button);
+      const engine = makeEngine({ initialFocus: "none", ...args });
+      await act(async () => {
+        engine.drive([
+          { element: makeAnchor(A), popover: { title: "One" } },
+          { element: makeAnchor(B), popover: { title: "Two" } },
+        ]);
+      });
+      await flushReact();
+      return { engine, button };
+    }
+
+    it("moves focus into the popover when the page is blocked", async () => {
+      await startFromPageButton({ blockPage: true });
+      expect(document.activeElement).toBe(dialog());
+    });
+
+    it("leaves focus alone when it's already in the tour", async () => {
+      const { engine } = await startFromPageButton({ blockPage: true });
+      const next = screen.getByTestId("coachmarks-popover-next-btn");
+      next.focus();
+      await act(async () => {
+        engine.moveNext();
+      });
+      await flushReact();
+      expect(document.activeElement).toBe(next);
+    });
+
+    it("doesn't also announce the step it moved focus to", async () => {
+      await startFromPageButton({ blockPage: true });
+      await wait(150);
+      expect(
+        screen.getByTestId("coachmarks-popover-live-region").textContent,
+      ).toBe("");
+    });
+
+    it("is unchanged without blockPage: focus stays on the page", async () => {
+      const { button } = await startFromPageButton({});
+      expect(document.activeElement).toBe(button);
+    });
+
+    it("is unchanged in an action-gated tour", async () => {
+      const { button } = await startFromPageButton({
+        blockPage: true,
+        actionGated: true,
+      });
+      expect(document.activeElement).toBe(button);
+    });
+  });
+
   it("leaves elements that were already inert alone", async () => {
     const already = document.createElement("aside");
     already.setAttribute("inert", "");

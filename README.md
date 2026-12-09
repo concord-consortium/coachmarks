@@ -228,8 +228,12 @@ engine.drive([
   child of `<body>` except the library's container is `inert`, including elements added
   later; elements that were already inert are left alone. Close, Escape and a lost anchor
   only call `onCancelRequested`, so the page stays blocked until you call `destroy()`.
-  Done destroys the engine, so it unblocks. While blocked, the popover has
-  `aria-modal="true"`. Leave it off for action-gated tours, whose steps need the page.
+  Done destroys the engine, so it unblocks. While blocked, a step that shows a single
+  popover has `aria-modal="true"` (a group step keeps `"false"`, so its companions stay
+  reachable), and focus is kept inside the tour: when a step starts and focus isn't
+  already in it, it moves into the popover, so `initialFocus: "none"` acts like
+  `"popover"`. Two engines that both block the page share one block, which ends when the
+  last of them is destroyed. Leave it off for action-gated tours, whose steps need the page.
 - **Perch** (`perch`, with `spotlight`): your element stands on the spotlight's top edge,
   centered along its straight part, and moves with it. It is drawn over the card where
   they overlap, never takes clicks, and is `aria-hidden`. `--coachmarks-perch-width`
@@ -329,7 +333,7 @@ Returns an `EngineHandle`. All options are optional.
 - `boundary?: () => HTMLElement | null` — the element `layout: "full-width"` measures against. Read on each step.
 - `fullWidth?: { inset?, gap?, topPadding? }` — full-width spacing in px. Default `{ inset: 12, gap: 14, topPadding: 10 }`.
 - `spotlight?: boolean | { padding?, radius? }` — turn the primary ring into a spotlight that dims the page. Default `false`; `true` is `{ padding: 6, radius: 10 }`.
-- `blockPage?: boolean` — make the page outside the tour `inert` until `destroy()`. Default `false`.
+- `blockPage?: boolean` — make the page outside the tour `inert` until `destroy()`, and keep focus inside the tour. Default `false`.
 - `allowKeyboardControl?: boolean` — Arrow/Escape keyboard navigation. Default `true`. Keys pressed with Alt, Ctrl, Meta or Shift are left to the browser and the focused widget (e.g. browser Back, or word-wise caret moves).
 - `allowClose?: boolean` — allow close via button or Escape. Default `true`.
 - `animate?: boolean` — `false` disables popover animations.

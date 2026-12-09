@@ -196,8 +196,10 @@ export interface EngineOptions {
    *  is false. `true` is `{ padding: 6, radius: 10 }`. Default false. */
   spotlight?: boolean | SpotlightOptions;
   /** Make the rest of the page `inert` (no clicks, no focus, hidden from assistive
-   *  technology) from the first step until `destroy()`. The popover is then announced
-   *  as a modal dialog. Default false. */
+   *  technology) from the first step until `destroy()`. A step that shows a single
+   *  popover is then announced as a modal dialog. Focus is kept inside the tour: when a
+   *  step starts and focus isn't already in it, it moves into the popover, so
+   *  `initialFocus: "none"` acts like `"popover"` here. Default false. */
   blockPage?: boolean;
   /** Decorative element placed on the spotlight's top edge, moving with it. Drawn only
    *  with `spotlight`. Renders in the library's own React root, so it can't use the host
