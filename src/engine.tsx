@@ -6,6 +6,7 @@ import {
   popoversOf,
 } from "./engine-state";
 import { isLaidOut } from "./is-laid-out";
+import { blockPage } from "./page-block";
 import { Root } from "./root";
 import { createStore } from "./store";
 import type {
@@ -116,6 +117,10 @@ export function createCoachmarksEngine(
   // re-fire onHighlightStarted for the same step.
   let firedHighlightKey: string | null = null;
 
+  // `blockPage`: released only in destroy(). Set once, so a second drive() or highlight()
+  // on the same engine doesn't stack a second block.
+  let releasePageBlock: (() => void) | null = null;
+
   // `layout: "full-width"` without a boundary element: warn once per engine.
   let boundaryWarned = false;
   function resolveBoundary(): HTMLElement | null {
@@ -159,6 +164,10 @@ export function createCoachmarksEngine(
       active: true,
       preFocusAnchor: prev.preFocusAnchor ?? captureActiveElement(),
     }));
+    // Block the page from the moment the first step is shown until destroy().
+    if (options.blockPage && !releasePageBlock) {
+      releasePageBlock = blockPage(container);
+    }
     // onHighlightStarted is fired by the primary Popover once it has mounted
     // and (for anchored steps) floating-ui has reported isPositioned. This
     // ensures consumer code that touches the popover or its rect runs after
@@ -552,6 +561,11 @@ export function createCoachmarksEngine(
       focusTarget = focusedSpec?.element ?? popovers[0]?.element ?? null;
     }
     const preAnchor = s.preFocusAnchor;
+
+    // Unblock before focus is restored, so the focus move can't land on an element that
+    // is still inert.
+    releasePageBlock?.();
+    releasePageBlock = null;
 
     store.setState((prev) => ({
       ...prev,

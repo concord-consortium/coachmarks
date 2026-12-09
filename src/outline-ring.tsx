@@ -1,36 +1,37 @@
 import { FloatingPortal, autoUpdate } from "@floating-ui/react";
-import { useEffect, useState } from "react";
+import { clsx } from "clsx";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import type { EngineLiveState } from "./engine-state";
-import { ringWidth } from "./highlight-rect";
+import {
+  type Highlight,
+  measureHighlight,
+  ringTargetOf,
+} from "./highlight-rect";
 import { type Store, useStore } from "./store";
+import type { AnchoredPopover } from "./types";
+import { useReducedMotion } from "./use-reduced-motion";
 
 interface OutlineRingsProps {
   store: Store<EngineLiveState>;
   container: HTMLElement;
 }
 
-interface RingRect {
-  top: number;
-  left: number;
-  width: number;
-  height: number;
-  /** Per-corner border-radius (TL, TR, BR, BL) in px, copied from the ring target's
-   *  computed style + the 2px outset, so the ring follows the target's corner radius
-   *  (e.g. a pill/tab-shaped control) instead of a fixed value. */
-  radii: [number, number, number, number];
-}
-
-/** Read a single computed corner radius (e.g. "8px" or "8px 4px") as a number, taking the
- *  first (horizontal) component; non-numeric / unset → 0. Elliptical corners degrade to a
- *  circular approximation, which is fine for the controls coach marks ring. */
-function cornerRadius(value: string): number {
-  const n = Number.parseFloat(value);
-  return Number.isFinite(n) ? n : 0;
-}
+/** After a step change, the spotlight glides (CSS transition) while it follows its new
+ *  target, and stops gliding once the target's rect has been still this long — longer than
+ *  the default 0.42s transition, so a glide in progress isn't cut short. */
+const SPOTLIGHT_SETTLE_MS = 500;
 
 /** Outer component: iterates `state.currentPopovers` and renders one inner OutlineRing per
  *  anchored, non-dismissed popover. The inner component owns its own state so each ring's
- *  autoUpdate subscription is scoped correctly. */
+ *  autoUpdate subscription is scoped correctly. With `spotlight` on, the primary popover's
+ *  ring is the spotlight, drawn even when `showOutlineRing` is false; `showOutlineRing`
+ *  then governs only the plain rings. */
 export function OutlineRings({ store, container }: OutlineRingsProps) {
   const popovers = useStore(store, (s) => s.currentPopovers);
   const dismissed = useStore(store, (s) => s.dismissedPopoverIndices);
@@ -38,21 +39,25 @@ export function OutlineRings({ store, container }: OutlineRingsProps) {
     store,
     (s) => s.options.showOutlineRing ?? true,
   );
-  if (!showOutlineRing) return null;
+  const spotlight = useStore(store, (s) => !!s.options.spotlight);
+  if (!showOutlineRing && !spotlight) return null;
   return (
     <>
       {popovers.map((spec, i) => {
         if (dismissed.has(i)) return null;
         if (!spec.element) return null;
-        // Ring target defaults to the anchor element, but a step may ring a
-        // different element (e.g. ring a button while anchoring to its inner icon).
-        const ringTarget =
-          (spec as { ringElement?: HTMLElement }).ringElement ?? spec.element;
+        const isSpotlight = i === 0 && spotlight;
+        if (!isSpotlight && !showOutlineRing) return null;
+        const anchored = spec as AnchoredPopover;
         return (
           <OutlineRing
             // biome-ignore lint/suspicious/noArrayIndexKey: index is the stable popover identity here.
             key={i}
-            target={ringTarget}
+            // Ring target defaults to the anchor element, but a step may ring a
+            // different element (e.g. ring a button while anchoring to its inner icon).
+            target={ringTargetOf(anchored)}
+            spec={anchored}
+            isSpotlight={isSpotlight}
             store={store}
             container={container}
           />
@@ -64,42 +69,68 @@ export function OutlineRings({ store, container }: OutlineRingsProps) {
 
 interface OneProps {
   target: HTMLElement;
+  spec: AnchoredPopover;
+  isSpotlight: boolean;
   store: Store<EngineLiveState>;
   container: HTMLElement;
 }
 
-function OutlineRing({ target, store, container }: OneProps) {
+function OutlineRing({
+  target,
+  spec,
+  isSpotlight,
+  store,
+  container,
+}: OneProps) {
   const refreshTick = useStore(store, (s) => s.refreshTick);
-  const [rect, setRect] = useState<RingRect | null>(null);
+  const opts = useStore(store, (s) => s.options);
+  const [rect, setRect] = useState<Highlight | null>(null);
   // Held in state, not a ref, so populating it re-runs the effect below: FloatingPortal
   // mounts its children on a later render than this component's first commit, so the
   // element does not exist yet when the effect first runs.
   const [ringEl, setRingEl] = useState<HTMLDivElement | null>(null);
 
+  // Re-measure on a step change even when the ring target is the same element, but only
+  // when the step's spec can change what's drawn (spotlight or ringRect); otherwise the
+  // plain ring's effect runs exactly as before.
+  const specDep = isSpotlight || spec.ringRect ? spec : null;
+  const specRef = useRef(spec);
+  specRef.current = spec;
+
+  // Spotlight: glide between steps. `moving` is set on each step change and cleared once
+  // the spotlight's rect has been still for SPOTLIGHT_SETTLE_MS, so following a scroll or
+  // resize within a step is immediate.
+  const stepKey = useStore(store, (s) => `${s.seqId}:${s.activeIndex}`);
+  const prefersReducedMotion = useReducedMotion();
+  const reducedMotion = prefersReducedMotion || opts.animate === false;
+  const [moving, setMoving] = useState(false);
+  const settleTimer = useRef<number | undefined>(undefined);
+  const firstStepKey = useRef(stepKey);
+  useEffect(() => {
+    if (!isSpotlight || stepKey === firstStepKey.current) return;
+    setMoving(true);
+  }, [isSpotlight, stepKey]);
+  useEffect(() => {
+    void rect;
+    if (!moving) return;
+    window.clearTimeout(settleTimer.current);
+    settleTimer.current = window.setTimeout(
+      () => setMoving(false),
+      SPOTLIGHT_SETTLE_MS,
+    );
+  }, [moving, rect]);
+  useEffect(() => () => window.clearTimeout(settleTimer.current), []);
+
   useEffect(() => {
     void refreshTick;
+    void specDep;
     const measure = () => {
-      const r = target.getBoundingClientRect();
       // Follow the target's own corner radii so the ring hugs pill/tab-shaped controls
-      // (different corners per button) instead of a fixed radius. The ring sits `outset`
+      // (different corners per button) instead of a fixed radius. The ring sits outset
       // px outside the target on every side (= the themed stroke width, so the stroke is
-      // flush just outside it), so add the outset to each corner to keep the stroke
-      // parallel to the target's corner.
-      const outset = ringWidth();
-      const cs = getComputedStyle(target);
-      const radii: [number, number, number, number] = [
-        cornerRadius(cs.borderTopLeftRadius) + outset,
-        cornerRadius(cs.borderTopRightRadius) + outset,
-        cornerRadius(cs.borderBottomRightRadius) + outset,
-        cornerRadius(cs.borderBottomLeftRadius) + outset,
-      ];
-      const next: RingRect = {
-        top: r.top - outset,
-        left: r.left - outset,
-        width: r.width + outset * 2,
-        height: r.height + outset * 2,
-        radii,
-      };
+      // flush just outside it), with the outset added to each corner to keep the stroke
+      // parallel to the target's corner. The spotlight uses its own padding and radius.
+      const next = measureHighlight(specRef.current, opts, isSpotlight);
       setRect((prev) =>
         prev?.top === next.top &&
         prev?.left === next.left &&
@@ -124,9 +155,16 @@ function OutlineRing({ target, store, container }: OneProps) {
     // on a target that MOVES without resizing (a neighboring panel opening and re-centering
     // it, say): scroll, window-resize and ResizeObserver all stay silent in that case.
     return autoUpdate(target, ringEl, measure);
-  }, [target, refreshTick, ringEl]);
+  }, [target, refreshTick, ringEl, specDep, opts, isSpotlight]);
 
   if (!rect) return null;
+
+  const perch = isSpotlight ? (opts.perch ?? null) : null;
+
+  const motionClasses = clsx(
+    isSpotlight && moving && "coachmarks-outline-ring--moving",
+    isSpotlight && reducedMotion && "coachmarks-outline-ring--reduced-motion",
+  );
 
   return (
     <FloatingPortal root={container}>
@@ -134,7 +172,11 @@ function OutlineRing({ target, store, container }: OneProps) {
         ref={setRingEl}
         aria-hidden="true"
         data-testid="coachmarks-outline-ring"
-        className="coachmarks-outline-ring"
+        className={clsx(
+          "coachmarks-outline-ring",
+          isSpotlight && "coachmarks-outline-ring--spotlight",
+          motionClasses,
+        )}
         style={{
           top: rect.top,
           left: rect.left,
@@ -146,6 +188,45 @@ function OutlineRing({ target, store, container }: OneProps) {
           borderBottomLeftRadius: rect.radii[3],
         }}
       />
+      {perch != null && (
+        <Perch rect={rect} motionClasses={motionClasses}>
+          {perch}
+        </Perch>
+      )}
     </FloatingPortal>
+  );
+}
+
+/** The perch: a zero-height strip on the spotlight's top edge, along its straight part
+ *  (inside the rounded corners). Its content is centered and bottom-aligned on the edge.
+ *  It is a sibling of the spotlight, not a child, so it can be drawn above the popover (as
+ *  in the prototype); it takes the spotlight's motion classes to glide with it. */
+function Perch({
+  rect,
+  motionClasses,
+  children,
+}: {
+  rect: Highlight;
+  motionClasses: string;
+  children: ReactNode;
+}) {
+  const [tl, tr] = rect.radii;
+  const width = Math.max(0, rect.width - tl - tr);
+  return (
+    <div
+      className={clsx("coachmarks-spotlight-perch", motionClasses)}
+      aria-hidden="true"
+      data-testid="coachmarks-spotlight-perch"
+      style={
+        {
+          top: rect.top,
+          left: rect.left + tl,
+          width,
+          "--coachmarks-perch-width": `${width}px`,
+        } as CSSProperties
+      }
+    >
+      {children}
+    </div>
   );
 }

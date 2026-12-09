@@ -332,3 +332,26 @@ body {
   font-weight: 600;
   cursor: pointer;
 }
+
+/* Perch placeholder: walks the spotlight's top edge, as far as --coachmarks-perch-width
+ * allows, and back. */
+.dg-perch {
+  display: block;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6));
+  animation: dg-walk 6s ease-in-out infinite alternate;
+}
+
+@keyframes dg-walk {
+  from {
+    transform: translateX(calc(var(--coachmarks-perch-width, 0px) / -2 + 28px));
+  }
+  to {
+    transform: translateX(calc(var(--coachmarks-perch-width, 0px) / 2 - 28px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dg-perch {
+    animation: none;
+  }
+}

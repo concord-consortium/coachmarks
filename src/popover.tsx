@@ -982,7 +982,9 @@ function PopoverContent({
         style={inlineStyles}
         // biome-ignore lint/a11y/useSemanticElements: <dialog> would introduce top-layer / ::backdrop / inert behavior that conflicts with FloatingPortal positioning; <div role="dialog" aria-modal="false"> gives the SR semantic without those side effects.
         role="dialog"
-        aria-modal="false"
+        // A blocked page (`blockPage`) really is modal to the user, so say so; otherwise
+        // the dialog is non-modal.
+        aria-modal={isPrimary && opts.blockPage ? "true" : "false"}
         {...(hasTitle
           ? { "aria-labelledby": titleId }
           : { "aria-label": ariaLabelOption })}

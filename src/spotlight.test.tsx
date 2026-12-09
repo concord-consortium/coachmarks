@@ -1,0 +1,573 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { act, fireEvent, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createCoachmarksEngine } from "./engine";
+import {
+  flushReact,
+  makeAnchorButton as makeAnchor,
+} from "./test-utils/jsdom-anchor";
+import type { CreateCoachmarksEngineArgs, EngineHandle } from "./types";
+
+vi.mock("./scroll-into-view", () => ({ scrollTargetIntoView: vi.fn() }));
+
+let engines: EngineHandle[] = [];
+afterEach(() => {
+  for (const e of engines) {
+    try {
+      e.destroy();
+    } catch {}
+  }
+  engines = [];
+  document.body.innerHTML = "";
+  vi.restoreAllMocks();
+});
+
+function makeEngine(args: CreateCoachmarksEngineArgs = {}) {
+  const engine = createCoachmarksEngine(args);
+  engines.push(engine);
+  return engine;
+}
+
+async function wait(ms: number) {
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, ms));
+  });
+  await flushReact();
+}
+
+const rings = () => screen.queryAllByTestId("coachmarks-outline-ring");
+const spotlight = () =>
+  document.querySelector<HTMLElement>(".coachmarks-outline-ring--spotlight");
+const perch = () => screen.queryByTestId("coachmarks-spotlight-perch");
+const box = (el: HTMLElement) => ({
+  top: el.style.top,
+  left: el.style.left,
+  width: el.style.width,
+  height: el.style.height,
+  radius: el.style.borderTopLeftRadius,
+});
+
+// Anchor at (100, 100), 50 x 30 (the jsdom-anchor default).
+const A = { left: 100, top: 100, width: 50, height: 30 };
+const B = { left: 300, top: 400, width: 80, height: 40 };
+
+describe("spotlight", () => {
+  it("is drawn with showOutlineRing false, 6px outside the target with a 10px radius", async () => {
+    const engine = makeEngine({ spotlight: true, showOutlineRing: false });
+    await act(async () => {
+      engine.highlight({ element: makeAnchor(A), popover: { title: "T" } });
+    });
+    await flushReact();
+    expect(rings()).toHaveLength(1);
+    const s = spotlight();
+    expect(s).not.toBeNull();
+    expect(box(s as HTMLElement)).toEqual({
+      top: "94px",
+      left: "94px",
+      width: "62px",
+      height: "42px",
+      radius: "10px",
+    });
+  });
+
+  it("takes its padding and radius from the option", async () => {
+    const engine = makeEngine({ spotlight: { padding: 2, radius: 20 } });
+    await act(async () => {
+      engine.highlight({ element: makeAnchor(A), popover: { title: "T" } });
+    });
+    await flushReact();
+    expect(box(spotlight() as HTMLElement)).toEqual({
+      top: "98px",
+      left: "98px",
+      width: "54px",
+      height: "34px",
+      radius: "20px",
+    });
+  });
+
+  it("is off by default: the plain ring is unchanged", async () => {
+    const engine = makeEngine();
+    await act(async () => {
+      engine.highlight({ element: makeAnchor(A), popover: { title: "T" } });
+    });
+    await flushReact();
+    expect(spotlight()).toBeNull();
+    const ring = rings()[0];
+    expect(ring.className).toBe("coachmarks-outline-ring");
+    expect(box(ring)).toEqual({
+      top: "98px",
+      left: "98px",
+      width: "54px",
+      height: "34px",
+      radius: "2px",
+    });
+  });
+
+  it("only the primary popover gets a spotlight in a group step", async () => {
+    const engine = makeEngine({ spotlight: true });
+    await act(async () => {
+      engine.highlight({
+        popovers: [
+          { element: makeAnchor(A), popover: { title: "Primary" } },
+          { element: makeAnchor(B), popover: { title: "Companion" } },
+        ],
+      });
+    });
+    await flushReact();
+    expect(rings()).toHaveLength(2);
+    expect(
+      document.querySelectorAll(".coachmarks-outline-ring--spotlight"),
+    ).toHaveLength(1);
+    expect(spotlight()?.style.top).toBe("94px");
+  });
+
+  it("with showOutlineRing false, a group step draws only the spotlight", async () => {
+    const engine = makeEngine({ spotlight: true, showOutlineRing: false });
+    await act(async () => {
+      engine.highlight({
+        popovers: [
+          { element: makeAnchor(A), popover: { title: "Primary" } },
+          { element: makeAnchor(B), popover: { title: "Companion" } },
+        ],
+      });
+    });
+    await flushReact();
+    expect(rings()).toHaveLength(1);
+    expect(spotlight()).not.toBeNull();
+  });
+
+  it("honors the step's ringRect, which receives the padded rect", async () => {
+    const ringRect = vi.fn((r: DOMRect) => ({
+      top: r.top,
+      left: r.left - 4,
+      width: r.width + 8,
+      height: r.height,
+      radius: r.height / 2,
+    }));
+    const engine = makeEngine({ spotlight: true });
+    await act(async () => {
+      engine.highlight({
+        element: makeAnchor(A),
+        ringRect,
+        popover: { title: "T" },
+      });
+    });
+    await flushReact();
+    const received = ringRect.mock.calls[0][0];
+    expect([
+      received.top,
+      received.left,
+      received.width,
+      received.height,
+    ]).toEqual([94, 94, 62, 42]);
+    expect(box(spotlight() as HTMLElement)).toEqual({
+      top: "94px",
+      left: "90px",
+      width: "70px",
+      height: "42px",
+      radius: "21px",
+    });
+  });
+
+  it("ringRect works for the plain ring too, which receives the outset rect", async () => {
+    const ringRect = vi.fn((r: DOMRect) => ({
+      top: r.top,
+      left: r.left,
+      width: r.width,
+      height: r.height + 10,
+    }));
+    const engine = makeEngine();
+    await act(async () => {
+      engine.highlight({
+        element: makeAnchor(A),
+        ringRect,
+        popover: { title: "T" },
+      });
+    });
+    await flushReact();
+    const received = ringRect.mock.calls[0][0];
+    expect([
+      received.top,
+      received.left,
+      received.width,
+      received.height,
+    ]).toEqual([98, 98, 54, 34]);
+    expect(box(rings()[0])).toEqual({
+      top: "98px",
+      left: "98px",
+      width: "54px",
+      height: "44px",
+      radius: "2px",
+    });
+  });
+
+  it("target → no target → target: no spotlight on the middle step, a new one on the third", async () => {
+    const engine = makeEngine({ spotlight: true });
+    await act(async () => {
+      engine.drive([
+        { element: makeAnchor(A), popover: { title: "One" } },
+        { popover: { position: "center", title: "Two" } },
+        { element: makeAnchor(B), popover: { title: "Three" } },
+      ]);
+    });
+    await flushReact();
+    const first = spotlight();
+    expect(first).not.toBeNull();
+    await act(async () => {
+      engine.moveNext();
+    });
+    await flushReact();
+    expect(spotlight()).toBeNull();
+    expect(rings()).toHaveLength(0);
+    await act(async () => {
+      engine.moveNext();
+    });
+    await flushReact();
+    const third = spotlight();
+    expect(third).not.toBeNull();
+    expect(third).not.toBe(first);
+    expect(third?.style.top).toBe("394px");
+    // It appears in place: it can't glide from a target that wasn't there.
+    expect(third?.classList.contains("coachmarks-outline-ring--moving")).toBe(
+      false,
+    );
+  });
+
+  it("keeps one element between steps with targets and glides only after a step change", async () => {
+    const engine = makeEngine({ spotlight: true });
+    await act(async () => {
+      engine.drive([
+        { element: makeAnchor(A), popover: { title: "One" } },
+        { element: makeAnchor(B), popover: { title: "Two" } },
+      ]);
+    });
+    await flushReact();
+    const first = spotlight() as HTMLElement;
+    expect(first.classList.contains("coachmarks-outline-ring--moving")).toBe(
+      false,
+    );
+    await act(async () => {
+      engine.moveNext();
+    });
+    await flushReact();
+    expect(spotlight()).toBe(first);
+    expect(first.style.top).toBe("394px");
+    expect(first.classList.contains("coachmarks-outline-ring--moving")).toBe(
+      true,
+    );
+    // Once the spotlight has been still for a while, following is immediate again.
+    await wait(600);
+    expect(first.classList.contains("coachmarks-outline-ring--moving")).toBe(
+      false,
+    );
+  });
+
+  it("adds the reduced-motion class under prefers-reduced-motion", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({
+          matches: query.includes("reduce"),
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList,
+    );
+    const engine = makeEngine({ spotlight: true });
+    await act(async () => {
+      engine.highlight({ element: makeAnchor(A), popover: { title: "T" } });
+    });
+    await flushReact();
+    expect(
+      spotlight()?.classList.contains(
+        "coachmarks-outline-ring--reduced-motion",
+      ),
+    ).toBe(true);
+  });
+
+  it("adds the reduced-motion class with animate: false", async () => {
+    const engine = makeEngine({ spotlight: true, animate: false });
+    await act(async () => {
+      engine.highlight({ element: makeAnchor(A), popover: { title: "T" } });
+    });
+    await flushReact();
+    expect(
+      spotlight()?.classList.contains(
+        "coachmarks-outline-ring--reduced-motion",
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("perch", () => {
+  it("renders the app's node on the spotlight's top edge, inside its corners", async () => {
+    const engine = makeEngine({
+      spotlight: true,
+      perch: <span data-testid="goat">goat</span>,
+    });
+    await act(async () => {
+      engine.highlight({ element: makeAnchor(A), popover: { title: "T" } });
+    });
+    await flushReact();
+    const p = perch() as HTMLElement;
+    expect(p).not.toBeNull();
+    // A sibling of the spotlight (so it can be drawn above the popover), not its child.
+    expect(p.parentElement).toBe(spotlight()?.parentElement);
+    expect(p.getAttribute("aria-hidden")).toBe("true");
+    // Spotlight 94, 94, 62 wide, radius 10: the straight part of its top edge.
+    expect(p.style.top).toBe("94px");
+    expect(p.style.left).toBe("104px");
+    expect(p.style.width).toBe("42px");
+    expect(p.style.getPropertyValue("--coachmarks-perch-width")).toBe("42px");
+    expect(screen.getByTestId("goat").textContent).toBe("goat");
+  });
+
+  it("follows the spotlight's width and radius from step to step", async () => {
+    const engine = makeEngine({ spotlight: true, perch: <span /> });
+    await act(async () => {
+      engine.drive([
+        { element: makeAnchor(A), popover: { title: "One" } },
+        {
+          element: makeAnchor(B),
+          ringRect: (r) => ({
+            top: r.top,
+            left: r.left,
+            width: r.width,
+            height: r.height,
+            radius: 16,
+          }),
+          popover: { title: "Two" },
+        },
+      ]);
+    });
+    await flushReact();
+    await act(async () => {
+      engine.moveNext();
+    });
+    await flushReact();
+    const p = perch() as HTMLElement;
+    // Spotlight 394, 294, 92 wide, radius 16.
+    expect(p.style.top).toBe("394px");
+    expect(p.style.left).toBe("310px");
+    // 92 - 16 - 16
+    expect(p.style.width).toBe("60px");
+    expect(p.style.getPropertyValue("--coachmarks-perch-width")).toBe("60px");
+    // It glides with the spotlight.
+    expect(p.classList.contains("coachmarks-outline-ring--moving")).toBe(true);
+    expect(
+      spotlight()?.classList.contains("coachmarks-outline-ring--moving"),
+    ).toBe(true);
+  });
+
+  it("takes the spotlight's reduced-motion class", async () => {
+    const engine = makeEngine({
+      spotlight: true,
+      perch: <span />,
+      animate: false,
+    });
+    await act(async () => {
+      engine.highlight({ element: makeAnchor(A), popover: { title: "T" } });
+    });
+    await flushReact();
+    expect(
+      perch()?.classList.contains("coachmarks-outline-ring--reduced-motion"),
+    ).toBe(true);
+  });
+
+  it("is drawn above the popover and never takes clicks (base.css)", () => {
+    const css = readFileSync(resolve(__dirname, "styles/base.css"), "utf8");
+    const rule =
+      /\.coachmarks-spotlight-perch \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(rule).toContain("z-index: calc(var(--coachmarks-z-index) + 1);");
+    expect(rule).toContain("pointer-events: none;");
+    expect(css).toMatch(
+      /\.coachmarks-spotlight-perch \* \{\s*pointer-events: none;\s*\}/,
+    );
+  });
+
+  it("is never negative in width", async () => {
+    const engine = makeEngine({
+      spotlight: { padding: 0, radius: 40 },
+      perch: <span />,
+    });
+    await act(async () => {
+      engine.highlight({ element: makeAnchor(A), popover: { title: "T" } });
+    });
+    await flushReact();
+    expect(perch()?.style.getPropertyValue("--coachmarks-perch-width")).toBe(
+      "0px",
+    );
+  });
+
+  it("is not drawn without the spotlight", async () => {
+    const engine = makeEngine({ perch: <span /> });
+    await act(async () => {
+      engine.highlight({ element: makeAnchor(A), popover: { title: "T" } });
+    });
+    await flushReact();
+    expect(perch()).toBeNull();
+  });
+
+  it("is not drawn without a perch", async () => {
+    const engine = makeEngine({ spotlight: true });
+    await act(async () => {
+      engine.highlight({ element: makeAnchor(A), popover: { title: "T" } });
+    });
+    await flushReact();
+    expect(perch()).toBeNull();
+  });
+
+  it("is not drawn on a step with no target", async () => {
+    const engine = makeEngine({ spotlight: true, perch: <span /> });
+    await act(async () => {
+      engine.highlight({ popover: { position: "center", title: "T" } });
+    });
+    await flushReact();
+    expect(perch()).toBeNull();
+  });
+});
+
+describe("blockPage", () => {
+  function pageContent() {
+    const main = document.createElement("main");
+    const button = document.createElement("button");
+    main.appendChild(button);
+    document.body.appendChild(main);
+    return { main, button };
+  }
+  const root = () => screen.getByTestId("coachmarks-root");
+  const dialog = () => screen.getByTestId("coachmarks-popover");
+
+  async function startTour(args: CreateCoachmarksEngineArgs) {
+    const { main } = pageContent();
+    const engine = makeEngine(args);
+    await act(async () => {
+      engine.drive([
+        { element: makeAnchor(A), popover: { title: "One" } },
+        { element: makeAnchor(B), popover: { title: "Two" } },
+      ]);
+    });
+    await flushReact();
+    return { engine, main };
+  }
+
+  it("makes the page outside the library's container inert, and the dialog modal", async () => {
+    const { main } = await startTour({ blockPage: true });
+    expect(main.hasAttribute("inert")).toBe(true);
+    expect(root().hasAttribute("inert")).toBe(false);
+    expect(dialog().getAttribute("aria-modal")).toBe("true");
+  });
+
+  it("does nothing by default", async () => {
+    const { main } = await startTour({});
+    expect(main.hasAttribute("inert")).toBe(false);
+    expect(document.querySelector("[inert]")).toBeNull();
+    expect(dialog().getAttribute("aria-modal")).toBe("false");
+  });
+
+  it("Done releases the page", async () => {
+    const { engine, main } = await startTour({ blockPage: true });
+    await act(async () => {
+      engine.moveNext();
+    });
+    await flushReact();
+    expect(main.hasAttribute("inert")).toBe(true);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("coachmarks-popover-next-btn"));
+    });
+    await flushReact();
+    expect(main.hasAttribute("inert")).toBe(false);
+  });
+
+  it("destroy() releases the page", async () => {
+    const { engine, main } = await startTour({ blockPage: true });
+    await act(async () => {
+      engine.destroy();
+    });
+    expect(main.hasAttribute("inert")).toBe(false);
+  });
+
+  it("a close the consumer doesn't act on keeps the page blocked until destroy()", async () => {
+    const onCancelRequested = vi.fn();
+    const { engine, main } = await startTour({
+      blockPage: true,
+      onCancelRequested,
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("coachmarks-popover-close-btn"));
+    });
+    await act(async () => {
+      fireEvent.keyDown(dialog(), { key: "Escape" });
+    });
+    await flushReact();
+    expect(onCancelRequested).toHaveBeenCalledTimes(2);
+    expect(main.hasAttribute("inert")).toBe(true);
+    await act(async () => {
+      engine.destroy();
+    });
+    expect(main.hasAttribute("inert")).toBe(false);
+  });
+
+  it("releases before focus returns to the page", async () => {
+    const { engine } = await startTour({ blockPage: true });
+    // Focus is in the popover, so destroy() returns it to the anchor of step 1.
+    const anchor = document.querySelectorAll("body > button")[0] as HTMLElement;
+    expect(dialog().contains(document.activeElement)).toBe(true);
+    let inertWhenFocused: boolean | null = null;
+    const focus = vi.spyOn(anchor, "focus").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      inertWhenFocused = this.closest("[inert]") != null;
+    });
+    await act(async () => {
+      engine.destroy();
+    });
+    expect(focus).toHaveBeenCalled();
+    expect(inertWhenFocused).toBe(false);
+  });
+
+  it("a repeated drive() doesn't stack a second block", async () => {
+    const { engine, main } = await startTour({ blockPage: true });
+    await act(async () => {
+      engine.drive([{ element: makeAnchor(A), popover: { title: "Again" } }]);
+    });
+    await flushReact();
+    expect(main.hasAttribute("inert")).toBe(true);
+    await act(async () => {
+      engine.destroy();
+    });
+    expect(document.querySelector("[inert]")).toBeNull();
+  });
+
+  it("leaves elements that were already inert alone", async () => {
+    const already = document.createElement("aside");
+    already.setAttribute("inert", "");
+    document.body.appendChild(already);
+    const { engine } = await startTour({ blockPage: true });
+    await act(async () => {
+      engine.destroy();
+    });
+    expect(already.hasAttribute("inert")).toBe(true);
+  });
+});
+
+describe("full-width card with a spotlight", () => {
+  it("is placed clear of the spotlight's padding", async () => {
+    const boundary = document.createElement("div");
+    document.body.appendChild(boundary);
+    vi.spyOn(boundary, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(50, 50, 390, 800),
+    );
+    const engine = makeEngine({
+      spotlight: true,
+      layout: "full-width",
+      boundary: () => boundary,
+    });
+    await act(async () => {
+      engine.highlight({ element: makeAnchor(A), popover: { title: "T" } });
+    });
+    await wait(150);
+    // Target bottom 130 + spotlight padding 6 + gap 14.
+    expect(screen.getByTestId("coachmarks-popover").style.top).toBe("150px");
+  });
+});

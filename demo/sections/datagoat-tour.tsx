@@ -27,10 +27,33 @@ function useDataGoatFonts() {
   }, []);
 }
 
+/** A placeholder for DataGOAT's goat: a simple white animal that walks along the
+ *  spotlight's top edge, using --coachmarks-perch-width to know how far it can go. */
+function PerchPlaceholder() {
+  return (
+    <svg
+      className="dg-perch"
+      width="56"
+      height="46"
+      viewBox="0 0 56 46"
+      aria-hidden="true"
+    >
+      <g fill="#fff">
+        <ellipse cx="26" cy="26" rx="18" ry="10" />
+        <circle cx="45" cy="15" r="7" />
+        <path d="M42 9 L39 1 L44 7 Z M48 9 L51 1 L46 7 Z" />
+        <rect x="12" y="32" width="4" height="14" rx="2" />
+        <rect x="20" y="33" width="4" height="13" rx="2" />
+        <rect x="30" y="33" width="4" height="13" rx="2" />
+        <rect x="37" y="32" width="4" height="14" rx="2" />
+      </g>
+    </svg>
+  );
+}
+
 /** A narrow mock of the DataGOAT app column (dark, sticky heading, controls of several
- *  sizes, one panel taller than the viewport) with a DataGOAT-style tour over it. Later
- *  phases add toggles here for full-width placement, the spotlight, page blocking and the
- *  perch. */
+ *  sizes, one panel taller than the viewport) with a DataGOAT-style tour over it, and a
+ *  toggle per feature so each can be tried alone and together. */
 export function DataGoatTourSection() {
   useDataGoatFonts();
   const defaults = useEngineDefaults();
@@ -47,9 +70,22 @@ export function DataGoatTourSection() {
   const [fullWidth, setFullWidth] = useState(true);
   const [columnWidth, setColumnWidth] = useState(390);
   const [centerColumn, setCenterColumn] = useState(false);
+  const [spotlight, setSpotlight] = useState(true);
+  const [blockPage, setBlockPage] = useState(true);
+  const [perch, setPerch] = useState(true);
+  const [pageClicks, setPageClicks] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => () => engineRef.current?.destroy(), []);
+
+  // Count clicks that reach the mock page, to show that "Block page" stops them.
+  useEffect(() => {
+    const column = columnRef.current;
+    if (!column) return;
+    const onClick = () => setPageClicks((n) => n + 1);
+    column.addEventListener("click", onClick);
+    return () => column.removeEventListener("click", onClick);
+  }, []);
 
   const startTour = () => {
     const menu = menuRef.current;
@@ -80,6 +116,9 @@ export function DataGoatTourSection() {
             },
           }
         : {}),
+      spotlight,
+      blockPage,
+      perch: perch ? <PerchPlaceholder /> : undefined,
       onPreviousFromFirstStep: () => {
         engine.destroy();
         setMessage("Back to the help card (onPreviousFromFirstStep).");
@@ -100,6 +139,14 @@ export function DataGoatTourSection() {
       },
       {
         element: log,
+        // A pill-shaped control: round the highlight to match it.
+        ringRect: (r) => ({
+          top: r.top,
+          left: r.left,
+          width: r.width,
+          height: r.height,
+          radius: r.height / 2,
+        }),
         popover: {
           side: "bottom",
           title: "Log a practice",
@@ -200,9 +247,37 @@ export function DataGoatTourSection() {
           />
           Center the column
         </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={spotlight}
+            onChange={(e) => setSpotlight(e.target.checked)}
+          />
+          Spotlight
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={blockPage}
+            onChange={(e) => setBlockPage(e.target.checked)}
+          />
+          Block page
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={perch}
+            onChange={(e) => setPerch(e.target.checked)}
+          />
+          Perch (needs Spotlight)
+        </label>
       </div>
       <p className="dg-message" aria-live="polite">
         {message}
+      </p>
+      <p className="dg-message">
+        Clicks on the mock page: {pageClicks}. With "Block page" on, clicking
+        the page during the tour doesn't count.
       </p>
 
       <div

@@ -164,8 +164,8 @@ Why not floating-ui: the card must persist across steps with and without a targe
   - **Steps without a target** have no ring, so no spotlight and no dim (matching the prototype).
 - `src/styles/base.css`:
   - the spotlight's `box-shadow: 0 0 0 9999px var(--coachmarks-spotlight-dim, rgba(0, 0, 0, 0.35))`;
-  - `transition` on `top`, `left`, `width`, `height` and `border-radius` from `--coachmarks-spotlight-transition` (default `0.42s cubic-bezier(0.4, 0, 0.2, 1)`);
-  - no transition under the reduced-motion class.
+  - `transition` on `top`, `left`, `width`, `height` and `border-radius`, over `--coachmarks-spotlight-duration` (default `0.42s`) with `--coachmarks-spotlight-easing` (default `cubic-bezier(0.4, 0, 0.2, 1)`), only while the class `coachmarks-outline-ring--moving` is set. The ring sets it on a step change and clears it once its rect has been still for 500ms, so it glides between steps (including while the next target scrolls into view) but follows scrolling and resizing within a step immediately, without lagging behind the target;
+  - no transition under the reduced-motion class (`prefers-reduced-motion` or `animate: false`).
 
 **Estimated diff size**: ~60 lines.
 
@@ -200,12 +200,12 @@ Why not floating-ui: the card must persist across steps with and without a targe
 **Summary**: With `spotlight` and `perch` set, render the app's node in a strip along the spotlight's top edge that moves with it.
 
 **Files affected**:
-- `src/outline-ring.tsx` (or a small `src/perch.tsx`): render `<div class="coachmarks-spotlight-perch" aria-hidden="true">` in the library's container, positioned from the spotlight's numbers: `top` = spotlight top; `left` = spotlight left + radius; `width` = max(0, spotlight width - 2 x radius). It uses the same transition and reduced-motion handling, renders `opts.perch` inside, and sets `--coachmarks-perch-width` in px.
-- `src/styles/base.css`: zero height, `overflow: visible`, content centered and bottom-aligned on the line; z-index between the spotlight and the popover, derived from `--coachmarks-z-index` the way the ring's is.
+- `src/outline-ring.tsx`: render `<div class="coachmarks-spotlight-perch" aria-hidden="true">` in the library's container as a sibling of the spotlight (not a child: a child can't be drawn above the popover, because the spotlight sits below it). It is positioned from the spotlight's numbers: `top` = spotlight top; `left` = spotlight left + top-left radius; `width` = max(0, spotlight width - both top radii). It takes the spotlight's `moving` and reduced-motion classes, so it glides with it on the same transition. It renders `opts.perch` inside and sets `--coachmarks-perch-width` in px. (Prototype: `.coach-tour-goat`, `z-index: 2`, `pointer-events: none`.)
+- `src/styles/base.css`: zero height, `overflow: visible`, content centered and bottom-aligned on the line; `pointer-events: none` (also on its content), so it never blocks the card's buttons; z-index one above the popover, `calc(var(--coachmarks-z-index) + 1)`, so it's drawn over the card; `transition` on `top`, `left` and `width` with the spotlight's duration and easing while `--moving` is set.
 
 **Estimated diff size**: ~50 lines.
 
-**Tests**: no perch without the spotlight or without `perch`; no perch on a step without a target; position and width follow the spotlight (stubbed rects); `aria-hidden`; the content renders.
+**Tests**: no perch without the spotlight or without `perch`; no perch on a step without a target; position and width follow the spotlight (stubbed rects), including its `moving` and reduced-motion classes; `aria-hidden`; the content renders; it is drawn above the popover (z-index) and never takes clicks (`pointer-events: none`).
 
 #### Demo
 
