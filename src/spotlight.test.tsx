@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCoachmarksEngine } from "./engine";
 import {
@@ -672,6 +672,77 @@ describe("blockPage", () => {
         actionGated: true,
       });
       expect(document.activeElement).toBe(button);
+    });
+  });
+
+  describe("removing a companion that has focus", () => {
+    async function blockedGroup(args: CreateCoachmarksEngineArgs) {
+      pageContent();
+      const companionAnchor = makeAnchor(B);
+      const engine = makeEngine(args);
+      await act(async () => {
+        engine.highlight({
+          popovers: [
+            { element: makeAnchor(A), popover: { title: "Primary" } },
+            { element: companionAnchor, popover: { title: "Companion" } },
+          ],
+        });
+      });
+      await flushReact();
+      const [primary, companion] = screen.getAllByTestId("coachmarks-popover");
+      return { engine, primary, companion, companionAnchor };
+    }
+    async function closeFocused(companion: HTMLElement) {
+      const close = within(companion).getByTestId(
+        "coachmarks-popover-close-btn",
+      );
+      close.focus();
+      await act(async () => {
+        fireEvent.click(close);
+      });
+      await flushReact();
+    }
+
+    for (const initialFocus of ["popover", "none"] as const) {
+      it(`closing it moves focus to the primary popover (initialFocus "${initialFocus}")`, async () => {
+        const { primary, companion } = await blockedGroup({
+          blockPage: true,
+          initialFocus,
+        });
+        await closeFocused(companion);
+        expect(document.activeElement).toBe(primary);
+      });
+    }
+
+    it("dropping it because its target disappeared moves focus to the primary popover", async () => {
+      const { primary, companion, companionAnchor } = await blockedGroup({
+        blockPage: true,
+      });
+      within(companion).getByTestId("coachmarks-popover-close-btn").focus();
+      await act(async () => {
+        companionAnchor.remove();
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      await flushReact();
+      expect(screen.getAllByTestId("coachmarks-popover")).toHaveLength(1);
+      expect(document.activeElement).toBe(primary);
+    });
+
+    it("leaves focus alone when it's elsewhere in the tour", async () => {
+      const { engine, primary } = await blockedGroup({ blockPage: true });
+      const close = within(primary).getByTestId("coachmarks-popover-close-btn");
+      close.focus();
+      await act(async () => {
+        engine.dismissPopover(1);
+      });
+      await flushReact();
+      expect(document.activeElement).toBe(close);
+    });
+
+    it("doesn't move focus without blockPage", async () => {
+      const { companion } = await blockedGroup({});
+      await closeFocused(companion);
+      expect(document.activeElement).toBe(document.body);
     });
   });
 
