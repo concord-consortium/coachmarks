@@ -47,8 +47,11 @@
       "require": "./dist/index.cjs"
     },
     "./styles/codap": "./dist/styles/codap.css",
+    "./styles/codap.css": "./dist/styles/codap.css",
     "./styles/datagoat": "./dist/styles/datagoat.css",
-    "./styles/hazbot": "./dist/styles/hazbot.css"
+    "./styles/datagoat.css": "./dist/styles/datagoat.css",
+    "./styles/hazbot": "./dist/styles/hazbot.css",
+    "./styles/hazbot.css": "./dist/styles/hazbot.css"
   },
   "peerDependencies": {
     "react": ">=18",

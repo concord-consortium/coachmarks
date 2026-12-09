@@ -169,6 +169,10 @@ Choose exactly one theme by importing its stylesheet:
 import "@concord-consortium/coachmarks/styles/hazbot"; // or .../styles/codap
 ```
 
+Each theme is also exported with a `.css` suffix (e.g. `.../styles/datagoat.css`). Use that
+form if your TypeScript config sets `noUncheckedSideEffectImports`: your bundler's `*.css`
+type declaration (e.g. Vite's) then covers the import.
+
 Themes set CSS custom properties on `:root`. Override them in your own stylesheet to
 customize colors:
 
