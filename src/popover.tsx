@@ -707,10 +707,14 @@ function PopoverContent({
     if (!anchored) return;
     const target = (spec as AnchoredPopover).element;
     if (opts.scrollToTarget) {
-      opts.scrollToTarget(target, {
-        smooth: (opts.smoothScroll ?? true) && !prefersReducedMotion,
-        getPopover: () => popoverElRef.current,
-      });
+      // Only the primary popover calls it, once per step, for the step's main target.
+      // Companion popovers aren't scrolled into view when the app does the scrolling.
+      if (isPrimary) {
+        opts.scrollToTarget(target, {
+          smooth: (opts.smoothScroll ?? true) && !prefersReducedMotion,
+          getPopover: () => popoverElRef.current,
+        });
+      }
       return;
     }
     scrollTargetIntoView(

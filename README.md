@@ -238,7 +238,9 @@ engine.drive([
 - **Your own scrolling** (`scrollToTarget`): the library scrolls each step's target into
   view with `scrollIntoView({ block: "nearest" })`. Pass `scrollToTarget(el, { smooth,
   getPopover })` to do it yourself instead, for example to put the target a third of the
-  way down a scrolling column. It's called once per anchored step entry. `smooth` is
+  way down a scrolling column. It's called once per anchored step entry, for the primary
+  popover's target. In a group step, companion popovers are **not** scrolled into view
+  when this is set; without it, each popover's target is. `smooth` is
   false when `smoothScroll` is false or the user prefers reduced motion. `getPopover()`
   returns the primary popover element (null on the first step until it mounts; read it a
   frame later), so you can allow for the card's height. The full-width card waits for the
@@ -348,7 +350,7 @@ Returns an `EngineHandle`. All options are optional.
 - `allowClose?: boolean` — allow close via button or Escape. Default `true`.
 - `animate?: boolean` — `false` disables popover animations.
 - `smoothScroll?: boolean` — smooth `scrollIntoView`. Default `true`. Forced to `auto` under `prefers-reduced-motion: reduce`.
-- `scrollToTarget?: (el, { smooth, getPopover }) => void` — replace the step-entry scroll with your own. See [Full-width tours with a spotlight](#full-width-tours-with-a-spotlight).
+- `scrollToTarget?: (el, { smooth, getPopover }) => void` — replace the step-entry scroll with your own. Called for the primary popover's target only; companion popovers in a group step aren't scrolled when it's set. See [Full-width tours with a spotlight](#full-width-tours-with-a-spotlight).
 - `popoverOffset?: number` — distance (px) between anchor and popover. Default `10`.
 - `draggable?: boolean` — allow pointer drag on anchored popovers. Default `true`. A draggable popover sets `touch-action: none`, so a pan or pinch-zoom that starts on it drags the popover instead.
 

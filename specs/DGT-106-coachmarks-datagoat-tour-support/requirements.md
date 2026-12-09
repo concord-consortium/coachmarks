@@ -119,7 +119,8 @@ Added after the first seven were built, for DGT-107.
 
 - An opt-in setting lets the app scroll each step's target into view itself, in place of the library's "just enough to be visible" scroll. DataGOAT puts each target about a third of the way down its scrolling column, and puts a tall target's first line just below the card, as the prototype does (`scrollDeltaFor`, `index.html` ~9990-10037).
 - The app is told whether to animate (not when `smoothScroll` is off or the user prefers reduced motion) and can read the card's element to allow for its height.
-- It's called once per step with a target, never on `refresh()`.
+- It's called once per step with a target, for the primary popover's target, never on `refresh()`.
+- In a group step, companion popovers aren't scrolled into view when the setting is on: the app scrolls to the step's main target only. Without the setting, every popover with a target scrolls into view, as before.
 - Without the setting, scrolling is unchanged.
 
 ### Cross-cutting

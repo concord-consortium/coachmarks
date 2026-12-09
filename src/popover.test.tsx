@@ -417,6 +417,62 @@ describe("Popover", () => {
     expect(scrollTargetIntoView).not.toHaveBeenCalled();
   });
 
+  it("scrollToTarget in a group step: called once, for the primary; the companion isn't scrolled", async () => {
+    const primaryAnchor = makeAnchorEl();
+    const companionAnchor = makeAnchorEl({
+      left: 300,
+      top: 300,
+      width: 40,
+      height: 20,
+    });
+    const scrollToTarget = vi.fn();
+    const engine = createCoachmarksEngine({ scrollToTarget });
+    await act(async () => {
+      engine.highlight({
+        popovers: [
+          { element: primaryAnchor, popover: { title: "Primary" } },
+          { element: companionAnchor, popover: { title: "Companion" } },
+        ],
+      });
+    });
+    await flushReact();
+    expect(scrollToTarget).toHaveBeenCalledTimes(1);
+    expect(scrollToTarget.mock.calls[0][0]).toBe(primaryAnchor);
+    const primary = screen
+      .getAllByTestId("coachmarks-popover")
+      .find((p) => p.getAttribute("data-coachmarks-popover-index") === "0");
+    expect(scrollToTarget.mock.calls[0][1].getPopover()).toBe(primary);
+    // The companion isn't scrolled by the library either.
+    expect(scrollTargetIntoView).not.toHaveBeenCalled();
+    engine.destroy();
+  });
+
+  it("without scrollToTarget, a group step still scrolls every popover's target", async () => {
+    const primaryAnchor = makeAnchorEl();
+    const companionAnchor = makeAnchorEl({
+      left: 300,
+      top: 300,
+      width: 40,
+      height: 20,
+    });
+    const engine = createCoachmarksEngine({});
+    await act(async () => {
+      engine.highlight({
+        popovers: [
+          { element: primaryAnchor, popover: { title: "Primary" } },
+          { element: companionAnchor, popover: { title: "Companion" } },
+        ],
+      });
+    });
+    await flushReact();
+    const scrolled = vi
+      .mocked(scrollTargetIntoView)
+      .mock.calls.map((c) => c[0]);
+    expect(scrolled).toContain(primaryAnchor);
+    expect(scrolled).toContain(companionAnchor);
+    engine.destroy();
+  });
+
   it("scrollToTarget gets smooth: false when smoothScroll is false", () => {
     const anchor = makeAnchorEl();
     const container = makeContainer();

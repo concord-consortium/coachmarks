@@ -223,8 +223,10 @@ export interface EngineOptions {
   animate?: boolean;
   smoothScroll?: boolean;
   /** Replace the library's step-entry scroll (`scrollIntoView({ block: "nearest" })`) with
-   *  your own, for example to center each target. Called once per anchored step entry,
-   *  instead of the default; viewport steps don't scroll either way. `ctx.smooth` is false
+   *  your own, for example to center each target. Called once per anchored step entry, for
+   *  the primary popover's target, instead of the default; viewport steps don't scroll
+   *  either way. In a group step, companion popovers are not scrolled into view when this
+   *  is set (without it, each popover's target is). `ctx.smooth` is false
    *  when `smoothScroll` is false or the user prefers reduced motion. `ctx.getPopover()`
    *  returns the primary popover element, or null before it exists (on the first step, read
    *  it a frame later), e.g. to allow for the card's height. With `layout: "full-width"`, a
