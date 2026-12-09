@@ -1,0 +1,557 @@
+import { act, fireEvent, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createCoachmarksEngine } from "./engine";
+import {
+  flushReact,
+  makeAnchorButton as makeAnchor,
+  makeLaidOutDiv,
+} from "./test-utils/jsdom-anchor";
+import type { CreateCoachmarksEngineArgs, EngineHandle } from "./types";
+
+vi.mock("./scroll-into-view", () => ({ scrollTargetIntoView: vi.fn() }));
+
+// jsdom has no layout. The card's width comes from its inline style, and its height from
+// `cardHeight(width)`, so a test can make the height depend on the width it was measured at.
+let cardHeight: (width: number) => number = () => 100;
+const offsetWidthDesc = Object.getOwnPropertyDescriptor(
+  HTMLElement.prototype,
+  "offsetWidth",
+);
+const offsetHeightDesc = Object.getOwnPropertyDescriptor(
+  HTMLElement.prototype,
+  "offsetHeight",
+);
+function isCard(el: HTMLElement) {
+  return el.getAttribute("data-testid") === "coachmarks-popover";
+}
+
+// jsdom has no ResizeObserver; this one records what it observes so a test can fire it.
+const observers: FakeResizeObserver[] = [];
+class FakeResizeObserver {
+  targets = new Set<Element>();
+  constructor(private cb: ResizeObserverCallback) {
+    observers.push(this);
+  }
+  observe(el: Element) {
+    this.targets.add(el);
+  }
+  unobserve(el: Element) {
+    this.targets.delete(el);
+  }
+  disconnect() {
+    this.targets.clear();
+  }
+  fire(el: Element) {
+    if (!this.targets.has(el)) return;
+    this.cb(
+      [{ target: el } as ResizeObserverEntry],
+      this as unknown as ResizeObserver,
+    );
+  }
+}
+
+/** Wait real time inside act: the hold counts animation frames. */
+async function wait(ms: number) {
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, ms));
+  });
+  await flushReact();
+}
+/** Long enough for an unmoving target to settle (3 stable frames) and the card to place. */
+const settle = () => wait(150);
+
+async function fireResize(el: Element) {
+  await act(async () => {
+    for (const o of [...observers]) o.fire(el);
+  });
+  await flushReact();
+}
+
+const BOUNDARY = { left: 50, top: 100, width: 390, height: 800 };
+
+let engines: EngineHandle[] = [];
+beforeEach(() => {
+  cardHeight = () => 100;
+  observers.length = 0;
+  vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+  Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return isCard(this) ? Number.parseFloat(this.style.width) || 0 : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return isCard(this)
+        ? cardHeight(Number.parseFloat(this.style.width) || 0)
+        : 0;
+    },
+  });
+});
+afterEach(() => {
+  for (const e of engines) {
+    try {
+      e.destroy();
+    } catch {}
+  }
+  engines = [];
+  vi.unstubAllGlobals();
+  if (offsetWidthDesc)
+    Object.defineProperty(
+      HTMLElement.prototype,
+      "offsetWidth",
+      offsetWidthDesc,
+    );
+  if (offsetHeightDesc)
+    Object.defineProperty(
+      HTMLElement.prototype,
+      "offsetHeight",
+      offsetHeightDesc,
+    );
+  document.body.innerHTML = "";
+  vi.restoreAllMocks();
+});
+
+function makeEngine(args: CreateCoachmarksEngineArgs) {
+  const engine = createCoachmarksEngine({ showOutlineRing: false, ...args });
+  engines.push(engine);
+  return engine;
+}
+function fullWidthEngine(
+  boundary: HTMLElement,
+  args: CreateCoachmarksEngineArgs = {},
+) {
+  return makeEngine({
+    layout: "full-width",
+    boundary: () => boundary,
+    ...args,
+  });
+}
+
+const card = () => screen.getByTestId("coachmarks-popover");
+const cardPos = () => ({ top: card().style.top, left: card().style.left });
+function arrowSide() {
+  const svg = card().querySelector("svg[class^='coachmarks-popover-arrow']");
+  return (
+    svg?.getAttribute("class")?.replace("coachmarks-popover-arrow-side-", "") ??
+    null
+  );
+}
+const isSliding = () =>
+  card().classList.contains("coachmarks-popover--sliding");
+
+describe('layout: "full-width"', () => {
+  it("spans the boundary's width and goes below a target that fits", async () => {
+    const boundary = makeLaidOutDiv(BOUNDARY);
+    const anchor = makeAnchor({ left: 100, top: 200, width: 80, height: 40 });
+    const engine = fullWidthEngine(boundary);
+    await act(async () => {
+      engine.highlight({
+        element: anchor,
+        popover: { title: "T", side: "left" },
+      });
+    });
+    await settle();
+    expect(card().style.width).toBe("366px");
+    expect(card().style.maxWidth).toBe("366px");
+    expect(card().style.position).toBe("fixed");
+    expect(cardPos()).toEqual({ top: "254px", left: "62px" });
+    // Below the target → the arrow is on the card's top edge, whatever the step's `side`.
+    expect(arrowSide()).toBe("top");
+  });
+
+  it("beats popover.width", async () => {
+    const boundary = makeLaidOutDiv(BOUNDARY);
+    const anchor = makeAnchor({ left: 100, top: 200, width: 80, height: 40 });
+    const engine = fullWidthEngine(boundary);
+    await act(async () => {
+      engine.highlight({
+        element: anchor,
+        popover: { title: "T", width: 200 },
+      });
+    });
+    await settle();
+    expect(card().style.width).toBe("366px");
+  });
+
+  it("measures the card's height at its full width", async () => {
+    // At full width the card is 100px tall and fits below; at any other width it would be
+    // 700px tall and could not.
+    cardHeight = (w) => (w === 366 ? 100 : 700);
+    const boundary = makeLaidOutDiv(BOUNDARY);
+    const anchor = makeAnchor({ left: 100, top: 500, width: 80, height: 40 });
+    const engine = fullWidthEngine(boundary);
+    await act(async () => {
+      engine.highlight({ element: anchor, popover: { title: "T" } });
+    });
+    await settle();
+    expect(cardPos()).toEqual({ top: "554px", left: "62px" });
+    expect(arrowSide()).toBe("top");
+  });
+
+  it("re-runs placement when the card's height changes, switching below to above", async () => {
+    const boundary = makeLaidOutDiv(BOUNDARY);
+    const anchor = makeAnchor({ left: 100, top: 500, width: 80, height: 40 });
+    const engine = fullWidthEngine(boundary);
+    await act(async () => {
+      engine.highlight({ element: anchor, popover: { title: "T" } });
+    });
+    await settle();
+    expect(arrowSide()).toBe("top");
+
+    cardHeight = () => 400;
+    await fireResize(card());
+    // 540 + 14 + 400 > 900 - 12, so above, but no higher than the boundary's top + 10.
+    expect(cardPos()).toEqual({ top: "110px", left: "62px" });
+    expect(arrowSide()).toBe("bottom");
+    expect(isSliding()).toBe(false);
+  });
+
+  it("pins the card at the boundary's top for a target too tall to fit alongside it", async () => {
+    const boundary = makeLaidOutDiv(BOUNDARY);
+    const anchor = makeAnchor({ left: 60, top: 150, width: 370, height: 700 });
+    const engine = fullWidthEngine(boundary, { fullWidth: { topPadding: 70 } });
+    await act(async () => {
+      engine.highlight({ element: anchor, popover: { title: "T" } });
+    });
+    await settle();
+    expect(cardPos()).toEqual({ top: "170px", left: "62px" });
+    expect(arrowSide()).toBe("bottom");
+  });
+
+  it("clears the rect the step's ringRect returns", async () => {
+    const boundary = makeLaidOutDiv(BOUNDARY);
+    const anchor = makeAnchor({ left: 100, top: 200, width: 80, height: 40 });
+    const engine = fullWidthEngine(boundary);
+    await act(async () => {
+      engine.highlight({
+        element: anchor,
+        ringRect: (r) => ({
+          top: r.top - 10,
+          left: r.left,
+          width: r.width,
+          height: r.height + 30,
+        }),
+        popover: { title: "T" },
+      });
+    });
+    await settle();
+    // ringRect bottom = 190 + 70 = 260; + 14.
+    expect(cardPos().top).toBe("274px");
+  });
+
+  it("keeps the card clear of the plain outline ring when it is drawn", async () => {
+    const boundary = makeLaidOutDiv(BOUNDARY);
+    const anchor = makeAnchor({ left: 100, top: 200, width: 80, height: 40 });
+    const engine = fullWidthEngine(boundary, { showOutlineRing: true });
+    await act(async () => {
+      engine.highlight({ element: anchor, popover: { title: "T" } });
+    });
+    await settle();
+    // The ring sits 2px (the default ring width) outside the target.
+    expect(cardPos().top).toBe("256px");
+  });
+
+  it("turns dragging off", async () => {
+    const boundary = makeLaidOutDiv(BOUNDARY);
+    const anchor = makeAnchor({ left: 100, top: 200, width: 80, height: 40 });
+    const engine = fullWidthEngine(boundary);
+    await act(async () => {
+      engine.highlight({ element: anchor, popover: { title: "T" } });
+    });
+    await settle();
+    expect(card().classList.contains("coachmarks-popover--draggable")).toBe(
+      false,
+    );
+  });
+
+  it("follows a boundary resize with a new width", async () => {
+    const boundary = makeLaidOutDiv(BOUNDARY);
+    const anchor = makeAnchor({ left: 100, top: 200, width: 80, height: 40 });
+    const engine = fullWidthEngine(boundary);
+    await act(async () => {
+      engine.highlight({ element: anchor, popover: { title: "T" } });
+    });
+    await settle();
+    expect(card().style.width).toBe("366px");
+
+    vi.spyOn(boundary, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(50, 100, 300, 800),
+    );
+    await fireResize(boundary);
+    expect(card().style.width).toBe("276px");
+  });
+
+  describe("a step with no target", () => {
+    it("is centered in the boundary with no arrow, ignoring its position and arrow", async () => {
+      const boundary = makeLaidOutDiv(BOUNDARY);
+      const engine = fullWidthEngine(boundary);
+      await act(async () => {
+        engine.highlight({
+          popover: {
+            position: "top-left",
+            title: "T",
+            arrow: { side: "top" },
+          },
+        });
+      });
+      await settle();
+      expect(card().style.width).toBe("366px");
+      // 100 + 800 / 2 - 100 / 2
+      expect(cardPos()).toEqual({ top: "450px", left: "62px" });
+      expect(card().style.transform).toBe("");
+      expect(arrowSide()).toBeNull();
+    });
+
+    it("re-centers when a scrolling ancestor of the boundary scrolls", async () => {
+      const scroller = document.createElement("div");
+      scroller.style.overflow = "auto";
+      document.body.appendChild(scroller);
+      const boundary = makeLaidOutDiv(BOUNDARY);
+      scroller.appendChild(boundary);
+      const engine = fullWidthEngine(boundary);
+      await act(async () => {
+        engine.highlight({ popover: { position: "center", title: "T" } });
+      });
+      await settle();
+      expect(cardPos().top).toBe("450px");
+
+      vi.spyOn(boundary, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(50, -200, 390, 800),
+      );
+      await act(async () => {
+        scroller.dispatchEvent(new Event("scroll"));
+      });
+      await flushReact();
+      expect(cardPos().top).toBe("150px");
+      expect(isSliding()).toBe(false);
+    });
+  });
+
+  describe("moving between steps", () => {
+    async function driveThree(
+      args: CreateCoachmarksEngineArgs = {},
+      a2 = makeAnchor({ left: 70, top: 300, width: 120, height: 40 }),
+    ) {
+      const boundary = makeLaidOutDiv(BOUNDARY);
+      const a1 = makeAnchor({ left: 350, top: 120, width: 60, height: 30 });
+      const engine = fullWidthEngine(boundary, args);
+      await act(async () => {
+        engine.drive([
+          { element: a1, popover: { title: "One" } },
+          { popover: { position: "center", title: "Two" } },
+          { element: a2, popover: { title: "Three" } },
+        ]);
+      });
+      await settle();
+      return engine;
+    }
+    async function next(engine: EngineHandle) {
+      await act(async () => {
+        engine.moveNext();
+      });
+      await flushReact();
+    }
+
+    it("keeps one card element across steps with and without a target", async () => {
+      const engine = await driveThree();
+      const first = card();
+      expect(cardPos().top).toBe("164px");
+      await next(engine);
+      await settle();
+      expect(card()).toBe(first);
+      expect(cardPos().top).toBe("450px");
+      await next(engine);
+      await settle();
+      expect(card()).toBe(first);
+      expect(cardPos().top).toBe("354px");
+    });
+
+    it("slides to each new step, but not on the first step", async () => {
+      const engine = await driveThree();
+      expect(isSliding()).toBe(false);
+      await next(engine);
+      await settle();
+      expect(isSliding()).toBe(true);
+    });
+
+    it("ends the slide on transitionend", async () => {
+      const engine = await driveThree();
+      await next(engine);
+      await settle();
+      expect(isSliding()).toBe(true);
+      await act(async () => {
+        fireEvent.transitionEnd(card());
+      });
+      expect(isSliding()).toBe(false);
+    });
+
+    it("holds the card at its last position while the next target is still moving", async () => {
+      // The third step's target keeps moving (as during a smooth scroll) until `moving` is
+      // cleared.
+      const a2 = makeAnchor({ left: 70, top: 300, width: 120, height: 40 });
+      let moving = true;
+      let top = 700;
+      vi.spyOn(a2, "getBoundingClientRect").mockImplementation(() => {
+        if (moving) top -= 10;
+        return new DOMRect(70, top, 120, 40);
+      });
+      const engine = await driveThree({}, a2);
+      await next(engine);
+      await settle();
+      expect(cardPos().top).toBe("450px");
+
+      await next(engine);
+      await wait(120);
+      // Content is the new step's; the position is still the last step's.
+      expect(screen.getByTestId("coachmarks-popover-title").textContent).toBe(
+        "Three",
+      );
+      expect(cardPos().top).toBe("450px");
+
+      moving = false;
+      await settle();
+      expect(cardPos().top).toBe(`${top + 40 + 14}px`);
+      expect(isSliding()).toBe(true);
+    });
+
+    it("does not slide under prefers-reduced-motion", async () => {
+      vi.spyOn(window, "matchMedia").mockImplementation(
+        (query: string) =>
+          ({
+            matches: query.includes("reduce"),
+            media: query,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+          }) as unknown as MediaQueryList,
+      );
+      const engine = await driveThree();
+      await next(engine);
+      await settle();
+      expect(cardPos().top).toBe("450px");
+      expect(isSliding()).toBe(false);
+    });
+
+    it("does not slide with animate: false", async () => {
+      const engine = await driveThree({ animate: false });
+      await next(engine);
+      await settle();
+      expect(cardPos().top).toBe("450px");
+      expect(isSliding()).toBe(false);
+    });
+
+    it("is hidden until the first step is placed", async () => {
+      const boundary = makeLaidOutDiv(BOUNDARY);
+      const engine = fullWidthEngine(boundary);
+      await act(async () => {
+        engine.highlight({ element: makeAnchor(), popover: { title: "T" } });
+      });
+      expect(card().style.opacity).toBe("0");
+      await settle();
+      expect(card().style.opacity).toBe("");
+    });
+
+    it("fires onHighlightStarted once per step, after the card is placed", async () => {
+      const onHighlightStarted = vi.fn();
+      const boundary = makeLaidOutDiv(BOUNDARY);
+      const engine = fullWidthEngine(boundary, { onHighlightStarted });
+      await act(async () => {
+        engine.drive([
+          { element: makeAnchor(), popover: { title: "One" } },
+          { popover: { position: "center", title: "Two" } },
+        ]);
+      });
+      expect(onHighlightStarted).not.toHaveBeenCalled();
+      await settle();
+      expect(onHighlightStarted).toHaveBeenCalledTimes(1);
+      await next(engine);
+      expect(onHighlightStarted).toHaveBeenCalledTimes(1);
+      await settle();
+      expect(onHighlightStarted).toHaveBeenCalledTimes(2);
+      expect(onHighlightStarted.mock.calls[1][2]).toEqual({
+        state: { activeIndex: 1 },
+      });
+    });
+  });
+});
+
+describe("the default layout", () => {
+  it("ignores boundary and fullWidth", async () => {
+    const boundary = makeLaidOutDiv(BOUNDARY);
+    const boundarySpy = vi.fn(() => boundary);
+    const anchor = makeAnchor({ left: 100, top: 200, width: 80, height: 40 });
+    const engine = makeEngine({
+      boundary: boundarySpy,
+      fullWidth: { inset: 0 },
+    });
+    await act(async () => {
+      engine.highlight({ element: anchor, popover: { title: "T" } });
+    });
+    await settle();
+    expect(boundarySpy).not.toHaveBeenCalled();
+    expect(card().style.width).toBe("");
+    expect(card().classList.contains("coachmarks-popover--draggable")).toBe(
+      true,
+    );
+  });
+
+  it("still remounts the card between steps with and without a target", async () => {
+    const boundary = makeLaidOutDiv(BOUNDARY);
+    const engine = makeEngine({ boundary: () => boundary });
+    await act(async () => {
+      engine.drive([
+        { element: makeAnchor(), popover: { title: "One" } },
+        { popover: { position: "top-left", title: "Two" } },
+      ]);
+    });
+    await settle();
+    const first = card();
+    await act(async () => {
+      engine.moveNext();
+    });
+    await settle();
+    expect(card()).not.toBe(first);
+    expect(cardPos()).toEqual({ top: "0px", left: "0px" });
+    expect(card().style.width).toBe("");
+  });
+});
+
+describe('layout: "full-width" with no boundary', () => {
+  it("warns once and falls back to the default layout", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const engine = makeEngine({ layout: "full-width", boundary: () => null });
+    await act(async () => {
+      engine.drive([
+        { element: makeAnchor(), popover: { title: "One" } },
+        { popover: { position: "top-left", title: "Two" } },
+      ]);
+    });
+    await settle();
+    expect(card().style.width).toBe("");
+    expect(card().classList.contains("coachmarks-popover--draggable")).toBe(
+      true,
+    );
+    await act(async () => {
+      engine.moveNext();
+    });
+    await settle();
+    expect(cardPos()).toEqual({ top: "0px", left: "0px" });
+    const boundaryWarnings = warn.mock.calls.filter((c) =>
+      String(c[0]).includes("boundary"),
+    );
+    expect(boundaryWarnings).toHaveLength(1);
+  });
+
+  it("warns when boundary is not set at all", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const engine = makeEngine({ layout: "full-width" });
+    await act(async () => {
+      engine.highlight({ element: makeAnchor(), popover: { title: "T" } });
+    });
+    await settle();
+    expect(
+      warn.mock.calls.filter((c) => String(c[0]).includes("boundary")),
+    ).toHaveLength(1);
+  });
+});

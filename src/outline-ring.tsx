@@ -1,6 +1,7 @@
 import { FloatingPortal, autoUpdate } from "@floating-ui/react";
 import { useEffect, useState } from "react";
 import type { EngineLiveState } from "./engine-state";
+import { ringWidth } from "./highlight-rect";
 import { type Store, useStore } from "./store";
 
 interface OutlineRingsProps {
@@ -17,21 +18,6 @@ interface RingRect {
    *  computed style + the 2px outset, so the ring follows the target's corner radius
    *  (e.g. a pill/tab-shaped control) instead of a fixed value. */
   radii: [number, number, number, number];
-}
-
-/** Fallback outset (px) when the --coachmarks-ring-width CSS var is unavailable. */
-const DEFAULT_RING_WIDTH = 2;
-
-/** Read the themed ring stroke width (px) from the :root `--coachmarks-ring-width` var.
- *  The ring is offset by exactly this width so its `border-box` stroke sits flush just
- *  outside the target (inner edge on the target edge) regardless of theme (hazbot = 3px). */
-function ringWidth(): number {
-  if (typeof getComputedStyle === "undefined") return DEFAULT_RING_WIDTH;
-  const raw = getComputedStyle(document.documentElement).getPropertyValue(
-    "--coachmarks-ring-width",
-  );
-  const n = Number.parseFloat(raw);
-  return Number.isFinite(n) ? n : DEFAULT_RING_WIDTH;
 }
 
 /** Read a single computed corner radius (e.g. "8px" or "8px 4px") as a number, taking the

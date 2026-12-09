@@ -56,6 +56,18 @@
 .coachmarks-popover.coachmarks-popover--reduced-motion {
   transition: none;
 }
+
+/* layout: "full-width" — the card slides from one step's position to the next. The class is
+ * set only for that move (never under reduced motion or animate: false). */
+.coachmarks-popover.coachmarks-popover--sliding {
+  transition-property: top, left;
+  transition-duration: var(--coachmarks-card-slide-duration, 0.28s);
+  transition-timing-function: var(
+    --coachmarks-card-slide-easing,
+    cubic-bezier(0.4, 0, 0.2, 1)
+  );
+}
+
 .coachmarks-popover-description {
   margin: 0;
   line-height: 1.5;

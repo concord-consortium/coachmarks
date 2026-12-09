@@ -20,6 +20,8 @@ export const warnings = {
     "PopoverGroup with empty `popovers` array; ignored. (TypeScript requires at least one popover; this guard catches JS callers.)",
   elementPositionCollision: (where: string) =>
     `${where} has both \`element\` and \`popover.position\`; \`element\` wins, \`position\` ignored.`,
+  boundaryMissing: () =>
+    '`layout: "full-width"` needs a `boundary` that returns an element; falling back to the default layout.',
   titleHeadingLevelInvalid: (got: unknown) =>
     `titleHeadingLevel must be an integer 1–6; got ${got}; falling back to 2.`,
 };

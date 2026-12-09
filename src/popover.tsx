@@ -21,6 +21,12 @@ import {
   useState,
 } from "react";
 import { type EngineLiveState, dismissBehaviorOf } from "./engine-state";
+import {
+  FULL_WIDTH_DEFAULTS,
+  type FullWidthPlacement,
+  computeFullWidthPlacement,
+} from "./full-width-placement";
+import { highlightRect, ringTargetOf } from "./highlight-rect";
 import { CloseIcon } from "./icons/close";
 import { markdownToPlainText, renderMarkdown } from "./markdown";
 import { renderProgressText } from "./progress-text";
@@ -47,6 +53,15 @@ const previousToByStore = new WeakMap<
   Store<EngineLiveState>,
   { seqId: number; index: number }
 >();
+
+// Full width: a step change holds the card until the target's highlighted rect has been
+// unchanged for this many animation frames (its scroll into view has ended, or never
+// started), or until the cap.
+const SETTLE_FRAMES = 3;
+const SETTLE_CAP_MS = 1000;
+// Fallback for removing the sliding class when no transitionend arrives (e.g. the card
+// didn't move).
+const SLIDE_CLEAR_MS = 1000;
 
 // The live region empties this long after it fills, so browsing the dialog doesn't find its text twice.
 const ANNOUNCEMENT_LIFETIME_MS = 5000;
@@ -327,6 +342,14 @@ function PopoverContent({
 
   const isPrimary = popoverIndex === 0;
   const anchored = isAnchored(spec);
+  // `layout: "full-width"`: the primary popover is placed by computeFullWidthPlacement, not
+  // floating-ui. Root keeps its element across every step so it can slide between them.
+  const boundaryEl = useStore(store, (s) =>
+    isPrimary ? (s.fullWidthBoundary ?? null) : null,
+  );
+  const fullWidth = boundaryEl != null;
+  // floating-ui places anchored popovers outside the full-width layout.
+  const floated = anchored && !fullWidth;
 
   // Drag (anchored only).
   const dragResetKey = `${activeIndex}:${popoverIndex}`;
@@ -443,7 +466,7 @@ function PopoverContent({
       strategy: "fixed",
       placement: dragPlacement ?? userPlacement,
       middleware,
-      whileElementsMounted: anchored ? autoUpdate : undefined,
+      whileElementsMounted: floated ? autoUpdate : undefined,
     });
 
   const contextRef = useRef(context);
@@ -451,17 +474,17 @@ function PopoverContent({
 
   // Set anchored reference on `useFloating`.
   useEffect(() => {
-    if (anchored) {
+    if (floated) {
       refs.setReference((spec as AnchoredPopover).element);
     }
-  }, [anchored, spec, refs]);
+  }, [floated, spec, refs]);
 
   const setFloating = useCallback(
     (el: HTMLElement | null) => {
-      if (anchored) refs.setFloating(el);
+      if (floated) refs.setFloating(el);
       setPopoverEl(el);
     },
-    [refs, anchored],
+    [refs, floated],
   );
 
   const arrowSide = (placement.split("-")[0] ?? "top") as
@@ -649,6 +672,130 @@ function PopoverContent({
     contextRef.current?.update();
   }, [refreshTick]);
 
+  // ── Full-width layout ──────────────────────────────────────────────────────────────────
+  const fwInset = opts.fullWidth?.inset ?? FULL_WIDTH_DEFAULTS.inset;
+  const fwGap = opts.fullWidth?.gap ?? FULL_WIDTH_DEFAULTS.gap;
+  const fwTopPadding =
+    opts.fullWidth?.topPadding ?? FULL_WIDTH_DEFAULTS.topPadding;
+  // autoUpdate doesn't watch the boundary's size, so a ResizeObserver re-renders with the
+  // new width; the card's own resize then re-runs placement.
+  const [boundaryResizeTick, setBoundaryResizeTick] = useState(0);
+
+  useEffect(() => {
+    if (!boundaryEl || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setBoundaryResizeTick((t) => t + 1));
+    ro.observe(boundaryEl);
+    return () => ro.disconnect();
+  }, [boundaryEl]);
+
+  // Width first: taken from the boundary's rect during render, so the card already has its
+  // full width when its height is measured. The above / below choice then uses the height
+  // the card really has.
+  const fullWidthCardWidth = useMemo(() => {
+    void boundaryResizeTick;
+    if (!boundaryEl) return null;
+    return Math.max(0, boundaryEl.getBoundingClientRect().width - 2 * fwInset);
+  }, [boundaryEl, boundaryResizeTick, fwInset]);
+
+  // The current placement, and the step it was made for.
+  const [fullWidthPlace, setFullWidthPlace] = useState<{
+    result: FullWidthPlacement;
+    stepKey: string;
+  } | null>(null);
+  const fullWidthPlaceRef = useRef(fullWidthPlace);
+  fullWidthPlaceRef.current = fullWidthPlace;
+  const fullWidthPlacedFor = fullWidthPlace?.stepKey ?? null;
+  const [sliding, setSliding] = useState(false);
+  const canSlide = !prefersReducedMotion && opts.animate !== false;
+
+  // Step entry: hold the card where it is until the target's highlighted rect stops
+  // moving (its scroll into view has ended), then place it, sliding from the last step's
+  // position. Within a step, autoUpdate keeps it on the target with no slide.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: stepKey and refreshTick restart the hold.
+  useEffect(() => {
+    if (!boundaryEl || !popoverEl) return;
+    const anchoredSpec = isAnchored(spec) ? spec : null;
+    const measureTarget = () =>
+      anchoredSpec
+        ? highlightRect(anchoredSpec, opts)
+        : boundaryEl.getBoundingClientRect();
+    const place = (slide: boolean) => {
+      const result = computeFullWidthPlacement(
+        anchoredSpec ? highlightRect(anchoredSpec, opts) : null,
+        { height: popoverEl.offsetHeight },
+        boundaryEl.getBoundingClientRect(),
+        {
+          inset: fwInset,
+          gap: fwGap,
+          topPadding: fwTopPadding,
+          arrowWidth: opts.arrow?.width ?? 14,
+        },
+      );
+      setFullWidthPlace((prev) =>
+        prev?.stepKey === stepKey &&
+        prev.result.x === result.x &&
+        prev.result.y === result.y &&
+        prev.result.side === result.side &&
+        prev.result.arrowX === result.arrowX
+          ? prev
+          : { result, stepKey },
+      );
+      if (slide) setSliding(true);
+    };
+
+    const prev = fullWidthPlaceRef.current;
+    const slide = canSlide && prev != null && prev.stepKey !== stepKey;
+    let holding = true;
+    let last = "";
+    let stableFrames = 0;
+    const started = performance.now();
+    let frame = 0;
+    const tick = () => {
+      const r = measureTarget();
+      const sig = `${r.top},${r.left},${r.width},${r.height}`;
+      stableFrames = sig === last ? stableFrames + 1 : 0;
+      last = sig;
+      if (
+        stableFrames >= SETTLE_FRAMES ||
+        performance.now() - started > SETTLE_CAP_MS
+      ) {
+        holding = false;
+        place(slide);
+        return;
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    const stopFollowing = autoUpdate(
+      anchoredSpec ? ringTargetOf(anchoredSpec) : boundaryEl,
+      popoverEl,
+      () => {
+        if (!holding) place(false);
+      },
+    );
+    return () => {
+      cancelAnimationFrame(frame);
+      stopFollowing();
+    };
+  }, [
+    boundaryEl,
+    popoverEl,
+    spec,
+    stepKey,
+    refreshTick,
+    fwInset,
+    fwGap,
+    fwTopPadding,
+    canSlide,
+  ]);
+
+  // The slide ends on transitionend; this catches a slide that never ran.
+  useEffect(() => {
+    if (!sliding) return;
+    const t = window.setTimeout(() => setSliding(false), SLIDE_CLEAR_MS);
+    return () => window.clearTimeout(t);
+  }, [sliding]);
+
   // Fire onHighlightStarted once per step entry, after the popover has mounted
   // and (for anchored steps) floating-ui has computed its first position. Only
   // the primary popover (popoverIndex === 0) fires it; companions never do.
@@ -660,9 +807,21 @@ function PopoverContent({
   useEffect(() => {
     if (!isPrimary) return;
     if (!popoverEl) return;
-    if (anchored && !isPositioned) return;
+    if (floated && !isPositioned) return;
+    if (fullWidth && fullWidthPlacedFor !== stepKey) return;
     store.getSnapshot().fireHighlightStarted(activeIndex);
-  }, [isPrimary, popoverEl, anchored, isPositioned, seqId, activeIndex, store]);
+  }, [
+    isPrimary,
+    popoverEl,
+    floated,
+    isPositioned,
+    fullWidth,
+    fullWidthPlacedFor,
+    stepKey,
+    seqId,
+    activeIndex,
+    store,
+  ]);
 
   // Target watcher (anchored only).
   const onTargetRemoved = useCallback(() => {
@@ -737,12 +896,13 @@ function PopoverContent({
 
   const disabled = new Set(opts.disableButtons ?? []);
   const animationsDisabled = opts.animate === false;
-  const draggable = (opts.draggable ?? true) && anchored;
+  const draggable = (opts.draggable ?? true) && floated;
 
   const popoverClass = clsx(
     "coachmarks-popover",
     draggable && "coachmarks-popover--draggable",
     isDragging && "coachmarks-popover--dragging",
+    sliding && "coachmarks-popover--sliding",
     (prefersReducedMotion || animationsDisabled) &&
       "coachmarks-popover--reduced-motion",
   );
@@ -769,23 +929,50 @@ function PopoverContent({
   // otherwise the popover renders briefly at (0,0) before the transform updates,
   // producing a visible jump on every step entry. Using opacity (rather than
   // visibility/display) keeps the popover queryable by role for a11y tests.
-  const viewportArrow = anchored
-    ? null
-    : ((spec as ViewportPopover).popover.arrow ?? null);
-  const hideUntilPositioned = anchored && !isPositioned;
-  const inlineStyles: CSSProperties = anchored
+  const viewportArrow =
+    anchored || fullWidth
+      ? null
+      : ((spec as ViewportPopover).popover.arrow ?? null);
+  const hideUntilPositioned = floated && !isPositioned;
+  let inlineStyles: CSSProperties = floated
     ? {
         ...floatingStyles,
         ...(hideUntilPositioned ? { opacity: 0, pointerEvents: "none" } : null),
       }
-    : viewportPositionStyles(
-        (spec as ViewportPopover).popover.position,
-        (spec as ViewportPopover).popover.viewportOffset,
-      );
+    : anchored
+      ? {}
+      : viewportPositionStyles(
+          (spec as ViewportPopover).popover.position,
+          (spec as ViewportPopover).popover.viewportOffset,
+        );
   const widthOverride = spec.popover?.width;
   if (widthOverride != null) {
     inlineStyles.width = widthOverride;
     inlineStyles.maxWidth = widthOverride;
+  }
+  // Full width beats `popover.width` and the theme's max width. Hidden until first placed;
+  // after that, a new step shows at the last position until it's placed.
+  let fullWidthArrow: { side: "top" | "bottom"; offset: number } | null = null;
+  if (fullWidth) {
+    const placed = fullWidthPlace?.result;
+    inlineStyles = {
+      position: "fixed",
+      top: placed?.y ?? 0,
+      left: placed?.x ?? 0,
+      width: fullWidthCardWidth ?? undefined,
+      maxWidth: fullWidthCardWidth ?? undefined,
+      ...(placed ? null : { opacity: 0, pointerEvents: "none" }),
+    };
+    // The arrow is on the card's top edge when it's below the target, its bottom edge when
+    // it's above or pinned. ViewportArrow offsets from the padding box's center; arrowX is
+    // from the card's left border edge.
+    if (placed && placed.arrowX != null && popoverEl) {
+      fullWidthArrow = {
+        side: placed.side === "below" ? "top" : "bottom",
+        offset:
+          placed.arrowX - (popoverEl.clientLeft + popoverEl.clientWidth / 2),
+      };
+    }
   }
 
   return (
@@ -805,6 +992,13 @@ function PopoverContent({
         data-testid="coachmarks-popover"
         data-coachmarks-popover-index={popoverIndex}
         onPointerDown={draggable ? onPointerDown : undefined}
+        onTransitionEnd={
+          sliding
+            ? (e) => {
+                if (e.target === e.currentTarget) setSliding(false);
+              }
+            : undefined
+        }
       >
         <div className="coachmarks-popover-content">
           {isPrimary && (opts.showAvatar ?? true) && (
@@ -942,7 +1136,7 @@ function PopoverContent({
             {closeIcon}
           </button>
         )}
-        {anchored && (
+        {floated && (
           <FloatingArrow
             ref={arrowRef}
             context={context}
@@ -954,6 +1148,13 @@ function PopoverContent({
             height={opts.arrow?.height}
             tipRadius={opts.arrow?.tipRadius}
             d={opts.arrow?.path}
+          />
+        )}
+        {fullWidthArrow && (
+          <ViewportArrow
+            side={fullWidthArrow.side}
+            offset={fullWidthArrow.offset}
+            arrowOpts={opts.arrow}
           />
         )}
         {!anchored && viewportArrow && (

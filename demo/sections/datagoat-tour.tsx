@@ -40,9 +40,13 @@ export function DataGoatTourSection() {
   const logRef = useRef<HTMLButtonElement>(null);
   const statsRef = useRef<HTMLDivElement>(null);
   const historyRef = useRef<HTMLDivElement>(null);
+  const saveRef = useRef<HTMLButtonElement>(null);
 
   const [dots, setDots] = useState(true);
   const [prevOnFirst, setPrevOnFirst] = useState(true);
+  const [fullWidth, setFullWidth] = useState(true);
+  const [columnWidth, setColumnWidth] = useState(390);
+  const [centerColumn, setCenterColumn] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => () => engineRef.current?.destroy(), []);
@@ -52,7 +56,8 @@ export function DataGoatTourSection() {
     const log = logRef.current;
     const stats = statsRef.current;
     const history = historyRef.current;
-    if (!menu || !log || !stats || !history) return;
+    const save = saveRef.current;
+    if (!menu || !log || !stats || !history || !save) return;
     engineRef.current?.destroy();
     setMessage(null);
     const engine = createCoachmarksEngine({
@@ -62,6 +67,19 @@ export function DataGoatTourSection() {
       progressText: "Step {{current}} of {{total}}",
       prevBtnText: "Back",
       showPreviousOnFirstStep: prevOnFirst,
+      ...(fullWidth
+        ? {
+            layout: "full-width" as const,
+            boundary: () => columnRef.current,
+            // The column's sticky heading is inside the boundary, so keep the card
+            // below it, as the prototype does (heading height + 10px).
+            fullWidth: {
+              topPadding:
+                (columnRef.current?.querySelector("header")?.offsetHeight ??
+                  0) + 10,
+            },
+          }
+        : {}),
       onPreviousFromFirstStep: () => {
         engine.destroy();
         setMessage("Back to the help card (onPreviousFromFirstStep).");
@@ -106,6 +124,14 @@ export function DataGoatTourSection() {
         },
       },
       {
+        // Pinned to the column's bottom: no room below, so the card goes above.
+        element: save,
+        popover: {
+          title: "Save it",
+          description: "Save your changes when you're done.",
+        },
+      },
+      {
         element: history,
         popover: {
           side: "top",
@@ -123,7 +149,9 @@ export function DataGoatTourSection() {
       <h2>12. DataGOAT tour</h2>
       <p>
         Opening this section switches to the <code>datagoat</code> theme. The
-        tour runs over the mock app column below. Step 3 has no target.
+        tour runs over the mock app column below. Step 3 has no target. The
+        full-width card is measured against the column; change its width or
+        center it while the tour is open to see the card follow.
       </p>
       <div className="demo-controls">
         <button type="button" className="demo-target" onClick={startTour}>
@@ -145,12 +173,47 @@ export function DataGoatTourSection() {
           />
           Previous on the first step
         </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={fullWidth}
+            onChange={(e) => setFullWidth(e.target.checked)}
+          />
+          Full-width card
+        </label>
+        <label>
+          Column width
+          <select
+            value={columnWidth}
+            onChange={(e) => setColumnWidth(Number(e.target.value))}
+          >
+            <option value={360}>360px</option>
+            <option value={390}>390px</option>
+            <option value={440}>440px</option>
+          </select>
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={centerColumn}
+            onChange={(e) => setCenterColumn(e.target.checked)}
+          />
+          Center the column
+        </label>
       </div>
       <p className="dg-message" aria-live="polite">
         {message}
       </p>
 
-      <div ref={columnRef} className="dg-column" data-testid="dg-column">
+      <div
+        ref={columnRef}
+        className="dg-column"
+        data-testid="dg-column"
+        style={{
+          width: columnWidth,
+          marginInline: centerColumn ? "auto" : undefined,
+        }}
+      >
         <header className="dg-header">
           <span className="dg-logo">DataGOAT</span>
           <button ref={menuRef} type="button" className="dg-icon-btn">
@@ -188,6 +251,11 @@ export function DataGoatTourSection() {
             ))}
           </div>
         </div>
+        <footer className="dg-footer">
+          <button ref={saveRef} type="button" className="dg-save">
+            Save
+          </button>
+        </footer>
       </div>
     </section>
   );

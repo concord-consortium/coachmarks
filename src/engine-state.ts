@@ -68,4 +68,7 @@ export interface EngineLiveState {
   /** Bumped on each gated degrade so the (otherwise activeIndex-keyed) focus effect can
    *  re-pull focus to a degraded terminal Done step. */
   degradeSeq: number;
+  /** `layout: "full-width"`: the current step's boundary element, read from
+   *  `options.boundary()` when the step is entered. Null or absent means the default layout. */
+  fullWidthBoundary?: HTMLElement | null;
 }

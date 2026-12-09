@@ -311,3 +311,24 @@ body {
   border-top: 1px solid #222a35;
   color: #9bafc4;
 }
+
+.dg-footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 16px;
+  background: #0f1318;
+  border-top: 1px solid #4a5d78;
+}
+
+.dg-save {
+  padding: 10px 22px;
+  border: none;
+  border-radius: 6px;
+  background: #00b3c0;
+  color: #080a0e;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}

@@ -116,6 +116,18 @@ export function createCoachmarksEngine(
   // re-fire onHighlightStarted for the same step.
   let firedHighlightKey: string | null = null;
 
+  // `layout: "full-width"` without a boundary element: warn once per engine.
+  let boundaryWarned = false;
+  function resolveBoundary(): HTMLElement | null {
+    if (options.layout !== "full-width") return null;
+    const el = options.boundary?.() ?? null;
+    if (!el && !boundaryWarned) {
+      boundaryWarned = true;
+      devWarn(warnings.boundaryMissing());
+    }
+    return el;
+  }
+
   const container = document.createElement("div");
   container.setAttribute("data-testid", "coachmarks-root");
   document.body.appendChild(container);
@@ -136,8 +148,10 @@ export function createCoachmarksEngine(
     // specs. `currentStep` keeps the authored step (selectors intact); `currentPopovers`
     // holds the resolved element-anchored specs.
     const popovers = resolvePopovers(popoversOf(step));
+    const fullWidthBoundary = resolveBoundary();
     store.setState((prev) => ({
       ...prev,
+      ...(options.layout === "full-width" ? { fullWidthBoundary } : null),
       activeIndex: index,
       currentStep: step,
       currentPopovers: popovers,
