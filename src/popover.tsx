@@ -30,7 +30,11 @@ import {
 import { highlightRect, ringTargetOf } from "./highlight-rect";
 import { CloseIcon } from "./icons/close";
 import { markdownToPlainText, renderMarkdown } from "./markdown";
-import { blockingEngineCount, subscribeBlockingEngines } from "./page-block";
+import {
+  blockingContainers,
+  blockingEngineCount,
+  subscribeBlockingEngines,
+} from "./page-block";
 import { renderProgressText } from "./progress-text";
 import { scrollTargetIntoView } from "./scroll-into-view";
 import { type Store, useStore } from "./store";
@@ -67,6 +71,13 @@ const SLIDE_CLEAR_MS = 1000;
 
 // The live region empties this long after it fills, so browsing the dialog doesn't find its text twice.
 const ANNOUNCEMENT_LIFETIME_MS = 5000;
+
+/** True when focus is inside the container of any engine that blocks the page. With two
+ *  blocking tours open, focus in either one is inside a tour, so neither takes it. */
+function focusInBlockingTour(): boolean {
+  const active = document.activeElement;
+  return blockingContainers().some((c) => c.contains(active));
+}
 
 interface PopoverProps {
   store: Store<EngineLiveState>;
@@ -650,11 +661,11 @@ function PopoverContent({
     if (!shouldFocus) return;
     // A blocked page (`blockPage`) is modal, so focus must be inside the tour: the
     // element that had it may have just become inert, leaving it on <body>. Move it
-    // into the popover unless it's already in the tour. The dialog then announces
-    // itself, so the step's live-region announcement stays silent.
+    // into the popover unless it's already in a blocked tour (this one, or another tour
+    // that also blocks the page). The dialog then announces itself, so the step's
+    // live-region announcement stays silent.
     const keepFocusInBlockedTour = () => {
-      const active = document.activeElement;
-      if (opts.blockPage && !actionGated && !container.contains(active)) {
+      if (opts.blockPage && !actionGated && !focusInBlockingTour()) {
         popoverEl.focus({ preventScroll: true });
         focusPulledForStep.current = stepKey;
       }
@@ -695,23 +706,23 @@ function PopoverContent({
     degradeSeq,
     opts.blockPage,
     actionGated,
-    container,
   ]);
 
   // A blocked page (`blockPage`) is modal, so focus must stay inside the tour. Removing a
   // companion popover (closed, or dropped because its target disappeared) that had focus
-  // sends focus to <body>; the primary takes it back. This watches the dismissed set, not
-  // its size: each step entry stores a new set, so a step change that keeps the same
-  // number of dismissed companions (but removes the focused one) still runs it.
+  // sends focus to <body>; the primary takes it back, unless focus is in another tour that
+  // also blocks the page. This watches the dismissed set, not its size: each step entry
+  // stores a new set, so a step change that keeps the same number of dismissed companions
+  // (but removes the focused one) still runs it.
   const dismissed = useStore(store, (s) => s.dismissedPopoverIndices);
   useEffect(() => {
     if (!isPrimary || !popoverEl || !opts.blockPage || dismissed.size === 0) {
       return;
     }
-    if (!container.contains(document.activeElement)) {
+    if (!focusInBlockingTour()) {
       popoverEl.focus({ preventScroll: true });
     }
-  }, [isPrimary, popoverEl, opts.blockPage, dismissed, container]);
+  }, [isPrimary, popoverEl, opts.blockPage, dismissed]);
 
   // Scroll-into-view (anchored only) — runs on every step transition.
   // Intentionally NOT keyed on `opts.smoothScroll` — changing the option mid-step

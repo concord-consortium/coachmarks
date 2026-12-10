@@ -663,6 +663,58 @@ describe("blockPage", () => {
     expect(document.activeElement).toBe(anchorB);
   });
 
+  describe("with two blocking tours, focus in one isn't taken by the other", () => {
+    async function twoTours(firstArgs: CreateCoachmarksEngineArgs) {
+      pageContent();
+      const first = makeEngine({ blockPage: true, ...firstArgs });
+      await act(async () => {
+        first.drive([
+          {
+            popovers: [
+              { element: makeAnchor(A), popover: { title: "First" } },
+              { element: makeAnchor(B), popover: { title: "Companion" } },
+            ],
+          },
+          { element: makeAnchor(A), popover: { title: "First, step 2" } },
+        ]);
+      });
+      await flushReact();
+      const second = makeEngine({ blockPage: true });
+      await act(async () => {
+        second.highlight({
+          element: makeAnchor(B),
+          popover: { title: "Second" },
+        });
+      });
+      await flushReact();
+      const secondPopover = screen
+        .getByText("Second")
+        .closest<HTMLElement>("[data-testid='coachmarks-popover']");
+      secondPopover?.focus();
+      expect(document.activeElement).toBe(secondPopover);
+      return { first, secondPopover };
+    }
+
+    it("when the first tour removes a companion", async () => {
+      const { first, secondPopover } = await twoTours({});
+      await act(async () => {
+        first.dismissPopover(1);
+      });
+      await flushReact();
+      expect(document.activeElement).toBe(secondPopover);
+    });
+
+    it('when the first tour enters a step with initialFocus: "none"', async () => {
+      const { first, secondPopover } = await twoTours({ initialFocus: "none" });
+      await act(async () => {
+        first.moveNext();
+      });
+      await wait(50);
+      expect(screen.getByText("First, step 2")).toBeTruthy();
+      expect(document.activeElement).toBe(secondPopover);
+    });
+  });
+
   it("a blocked group step marks none of its popovers modal, until only the primary is left", async () => {
     pageContent();
     const engine = makeEngine({ blockPage: true });
