@@ -64,7 +64,9 @@
   margin: 0;
 }
 
-/* With no title, the description is first and clears the close button instead. */
+/* With no title, the description is first and clears the close button instead. The
+   primary popover's avatar span comes first even when hidden, so match after it too. */
+.coachmarks-popover-avatar + .coachmarks-popover-description,
 .coachmarks-popover-description:first-child {
   padding-right: 40px;
 }
