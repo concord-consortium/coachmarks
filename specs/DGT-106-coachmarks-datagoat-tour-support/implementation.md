@@ -182,7 +182,7 @@ Why not floating-ui: the card must persist across steps with and without a targe
 - `src/engine.tsx`:
   - **Start:** block when the first step is shown. A second `drive()` / `highlight()` on the same engine must not stack a second block.
   - **End:** release only in `destroy()`, which every finished tour goes through (Done calls `destroy()` from `moveNext()`). Close, Escape and anchor loss only call `onCancelRequested`; the popover stays up until the consumer calls `destroy()`, so the page stays blocked until then. Document this in the README.
-  - **Order:** in `destroy()`, release the block **before** the existing focus restore (the `preAnchor.focus()` / focus-target logic), so focus doesn't fail on an element that is still `inert`.
+  - **Order:** in `destroy()`, release the block **before** the existing focus restore (the `preAnchor.focus()` / focus-target logic), so focus doesn't fail on an element that is still `inert`. If another engine still holds the block (`blockingContainers()` in `page-block.ts`), skip that restore and focus the most recent such engine's primary popover instead.
 - `src/popover.tsx`: `aria-modal="true"` on the primary popover when `blockPage` is on, the step shows a single popover, and no other engine holds the page block (read with `useSyncExternalStore`, so an open dialog updates when another blocking engine opens or closes); `"false"` otherwise (unchanged), including on every popover of a group step. Under `blockPage` (not action-gated), the initial-focus effect treats `"none"` as `"popover"` when focus isn't already inside the library's container, and does the same for `"first-button"` when no button is shown and enabled; a focus pulled this way silences that step's live-region announcement, since the dialog announces itself. The primary popover also watches the step's dismissed popovers (the set itself, which each step entry replaces, not its size): under `blockPage`, when a companion is removed and focus is no longer inside the library's container, it takes focus.
 
 **Estimated diff size**: ~60 lines.
@@ -192,7 +192,7 @@ Why not floating-ui: the card must persist across steps with and without a targe
 - A child added to `<body>` while blocked becomes inert and is released with the rest; the observer is disconnected after release.
 - Done releases. `destroy()` releases.
 - A consumer that does **not** destroy after `onCancelRequested` (close, Escape) keeps the page blocked while the popover is up; destroying later releases.
-- After `destroy()`, focus lands on the restored element (it isn't inert at that moment).
+- After `destroy()`, focus lands on the restored element (it isn't inert at that moment). With two blocking engines, destroying the one with focus moves focus to the other's popover and leaves the page's anchor alone (no `tabindex`); destroying the last restores focus to the page.
 - Repeated `drive()` doesn't stack.
 - `aria-modal` follows the option; a blocked group step has `"false"` on every popover, and `"true"` again once its companions are dismissed; with two blocking engines open, neither is modal, and the one left open is again once the other is destroyed. `page-block.test.ts` covers the engine count and its notifications.
 - Under `blockPage` with `initialFocus: "none"`, focus moves into the popover on step entry; it isn't moved when it's already in a popover; without `blockPage`, `"none"` is unchanged. Under `blockPage` with `"first-button"`, the first usable button gets focus, or the popover when there is none; without `blockPage`, nothing changes.

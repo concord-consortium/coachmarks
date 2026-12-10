@@ -20,6 +20,11 @@ export function blockingEngineCount(): number {
   return blockers.size;
 }
 
+/** The containers of the engines holding the page block now, oldest first. */
+export function blockingContainers(): Element[] {
+  return Array.from(blockers.keys());
+}
+
 /** Calls `listener` whenever `blockingEngineCount()` changes. Returns the unsubscribe
  *  function. */
 export function subscribeBlockingEngines(listener: () => void): () => void {

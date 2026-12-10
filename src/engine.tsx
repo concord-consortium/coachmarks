@@ -6,7 +6,7 @@ import {
   popoversOf,
 } from "./engine-state";
 import { isLaidOut } from "./is-laid-out";
-import { blockPage } from "./page-block";
+import { blockPage, blockingContainers } from "./page-block";
 import { Root } from "./root";
 import { createStore } from "./store";
 import type {
@@ -566,6 +566,11 @@ export function createCoachmarksEngine(
     // is still inert.
     releasePageBlock?.();
     releasePageBlock = null;
+    // Another engine may still block the page: then the page, focus target included, is
+    // still inert, so focus goes to that tour's primary popover (the most recently opened
+    // one) instead, and the page is left alone.
+    const stillBlocking = blockingContainers();
+    const survivingTour = stillBlocking[stillBlocking.length - 1];
 
     store.setState((prev) => ({
       ...prev,
@@ -577,7 +582,13 @@ export function createCoachmarksEngine(
       waitDispose: null,
     }));
 
-    if (focusInEngine) {
+    if (focusInEngine && survivingTour) {
+      survivingTour
+        .querySelector<HTMLElement>(
+          '.coachmarks-popover[data-coachmarks-popover-index="0"]',
+        )
+        ?.focus({ preventScroll: true });
+    } else if (focusInEngine) {
       if (focusTarget?.isConnected) {
         focusTarget.focus({ preventScroll: true });
         // Only a target that is not focusable as it is gets tabindex="-1", so a focusable one

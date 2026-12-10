@@ -97,6 +97,7 @@ An opt-in layout, measured against a host-supplied boundary element (DataGOAT pa
 - An opt-in setting makes the rest of the page unusable while a tour is open: no clicks, no keyboard focus, and hidden from assistive technology. This is done with `inert` on the page content outside the library's container.
 - The page is blocked from the moment the first step is shown until the engine is destroyed. A close, Escape or lost anchor only requests a cancel (`onCancelRequested`); the popover is still on screen until the consumer calls `destroy()`, so the page stays blocked until then. Finishing the tour (Done) destroys the engine, so it unblocks.
 - Unblocking happens before the engine restores focus to the page, so that focus move can't land on an element that is still `inert`.
+- If another engine still blocks the page, the page stays `inert`, so focus can't return to it. Destroying an engine that has focus then moves focus to the other tour's popover instead (the most recently opened one), and the page is left alone.
 - Elements added to `<body>` while the page is blocked (another portal, a toast) are blocked too, and released with the rest.
 - Elements that were already `inert` before the tour are left alone.
 - While the page is blocked, the popover is announced as a modal dialog (`aria-modal="true"`), since that's now true. Otherwise `aria-modal` stays `"false"`.

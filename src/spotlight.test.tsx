@@ -628,6 +628,41 @@ describe("blockPage", () => {
     expect(screen.getByText("Second")).toBeTruthy();
   });
 
+  it("destroying one of two blocking tours moves focus to the other, leaving the page alone", async () => {
+    pageContent();
+    const anchorA = makeAnchor(A);
+    const anchorB = makeAnchor(B);
+    const first = makeEngine({ blockPage: true });
+    await act(async () => {
+      first.highlight({ element: anchorA, popover: { title: "First" } });
+    });
+    await flushReact();
+    const second = makeEngine({ blockPage: true });
+    await act(async () => {
+      second.highlight({ element: anchorB, popover: { title: "Second" } });
+    });
+    await flushReact();
+    const [firstPopover, secondPopover] =
+      screen.getAllByTestId("coachmarks-popover");
+    firstPopover.focus();
+
+    await act(async () => {
+      first.destroy();
+    });
+    await flushReact();
+    // The page is still blocked by the second tour, so focus goes there, and the first
+    // tour's anchor isn't touched (no tabindex).
+    expect(document.activeElement).toBe(secondPopover);
+    expect(anchorA.hasAttribute("tabindex")).toBe(false);
+
+    await act(async () => {
+      second.destroy();
+    });
+    await flushReact();
+    // The last block ended: focus returns to the page as usual.
+    expect(document.activeElement).toBe(anchorB);
+  });
+
   it("a blocked group step marks none of its popovers modal, until only the primary is left", async () => {
     pageContent();
     const engine = makeEngine({ blockPage: true });
