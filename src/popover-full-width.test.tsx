@@ -283,6 +283,27 @@ describe('layout: "full-width"', () => {
     expect(card().style.width).toBe("276px");
   });
 
+  it("re-places the card when only the boundary's height changes, switching below to above", async () => {
+    const boundary = makeLaidOutDiv(BOUNDARY);
+    const anchor = makeAnchor({ left: 100, top: 500, width: 80, height: 40 });
+    const engine = fullWidthEngine(boundary);
+    await act(async () => {
+      engine.highlight({ element: anchor, popover: { title: "T" } });
+    });
+    await settle();
+    expect(cardPos().top).toBe("554px");
+    expect(arrowSide()).toBe("top");
+
+    // The boundary ends at 600 now: 540 + 14 + 100 > 600 - 12, so the card goes above.
+    vi.spyOn(boundary, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(50, 100, 390, 500),
+    );
+    await fireResize(boundary);
+    expect(cardPos().top).toBe(`${500 - 14 - 100}px`);
+    expect(arrowSide()).toBe("bottom");
+    expect(isSliding()).toBe(false);
+  });
+
   describe("a step with no target", () => {
     it("is centered in the boundary with no arrow, ignoring its position and arrow", async () => {
       const boundary = makeLaidOutDiv(BOUNDARY);

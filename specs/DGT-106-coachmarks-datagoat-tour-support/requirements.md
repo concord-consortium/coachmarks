@@ -60,7 +60,7 @@ An opt-in layout, measured against a host-supplied boundary element (DataGOAT pa
 - The arrow points at the target's center, kept at least 12px from the card's corners.
 - A step with no target is centered in the boundary with no arrow.
 - The above / below / pinned choice uses the card's height at its full width, not at the default 320px. It's recomputed whenever the card's size changes (for example, longer text on the next step, or a narrower window).
-- The card follows scrolling and resizing. Dragging is off in this layout.
+- The card follows scrolling and resizing, including a change in the boundary's size alone (for example, a resized pane in an unchanged window). Dragging is off in this layout.
 - The card stays inside the boundary, even when its target scrolls out of view: it stops at the boundary's top plus 10px or its bottom minus 12px, so its buttons stay usable. (The prototype doesn't do this; added in review.)
 - **Moving between steps, the card slides** from where it was to where the next step puts it (prototype: `.coach-tour-card`, `transition: top 0.28s`). This includes moving to and from a step with no target. The card is never shown at a stale or off-screen position:
   - It moves only once the page has finished scrolling the next target into view, so it slides straight to the right place. Until then it stays where it was, showing the next step's content.

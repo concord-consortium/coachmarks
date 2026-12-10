@@ -843,9 +843,20 @@ function PopoverContent({
         if (!holding) place(false);
       },
     );
+    // autoUpdate watches the target and the card, not the boundary. A boundary that
+    // changes height only (a resized pane, with the window unchanged) can need the card
+    // on the other side of its target.
+    const boundaryObserver =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(() => {
+            if (!holding) place(false);
+          });
+    boundaryObserver?.observe(boundaryEl);
     return () => {
       cancelAnimationFrame(frame);
       stopFollowing();
+      boundaryObserver?.disconnect();
     };
   }, [
     boundaryEl,
