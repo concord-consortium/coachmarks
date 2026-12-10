@@ -340,6 +340,8 @@ describe("perch", () => {
     // A sibling of the spotlight (so it can be drawn above the popover), not its child.
     expect(p.parentElement).toBe(spotlight()?.parentElement);
     expect(p.getAttribute("aria-hidden")).toBe("true");
+    // Nothing in it can take focus or input, even if the app passes a button.
+    expect(p.hasAttribute("inert")).toBe(true);
     // Spotlight 94, 94, 62 wide, radius 10: the straight part of its top edge.
     expect(p.style.top).toBe("94px");
     expect(p.style.left).toBe("104px");

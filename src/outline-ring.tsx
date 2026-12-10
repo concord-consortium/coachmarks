@@ -201,10 +201,18 @@ function OutlineRing({
   );
 }
 
+/** Set `inert` through the DOM: React 18 ignores `inert={true}` and React 19 reads
+ *  `inert=""` as off, so neither prop form works in both. */
+function makeInert(el: HTMLElement | null) {
+  el?.setAttribute("inert", "");
+}
+
 /** The perch: a zero-height strip on the spotlight's top edge, along its straight part
  *  (inside the rounded corners). Its content is centered and bottom-aligned on the edge.
  *  It is a sibling of the spotlight, not a child, so it can be drawn above the popover (as
- *  in the prototype); it takes the spotlight's motion classes to glide with it. */
+ *  in the prototype); it takes the spotlight's motion classes to glide with it. It is
+ *  decorative and `inert`, so nothing in it can take focus, clicks or keyboard input,
+ *  whatever the app passes. */
 function Perch({
   rect,
   motionClasses,
@@ -219,6 +227,7 @@ function Perch({
   const width = Math.max(0, rect.width - tl - tr);
   return (
     <div
+      ref={makeInert}
       className={clsx("coachmarks-spotlight-perch", motionClasses)}
       aria-hidden="true"
       data-testid="coachmarks-spotlight-perch"

@@ -250,7 +250,8 @@ engine.drive([
   that time.
 - **Perch** (`perch`, with `spotlight`): your element stands on the spotlight's top edge,
   centered along its straight part, and moves with it. It is drawn over the card where
-  they overlap, never takes clicks, and is `aria-hidden`. `--coachmarks-perch-width`
+  they overlap, and is `inert` and `aria-hidden`: nothing in it can take focus, clicks or
+  keyboard input. `--coachmarks-perch-width`
   holds the width of the straight part (px), so your element can move along it. The perch
   renders in the library's own React root, so its content can't use your app's React
   context (providers, themes, stores); pass it everything it needs as props.
