@@ -245,9 +245,9 @@ Add "Spotlight", "Block page" (with a click counter on the mock page) and "Perch
 **Files affected**:
 - `src/types.ts`: `scrollToTarget?: (el: HTMLElement, ctx: ScrollToTargetContext) => void` on `EngineOptions`; the `ScrollToTargetContext` type (`smooth`, `getPopover`).
 - `src/index.ts`: export `ScrollToTargetContext`.
-- `src/popover.tsx`: the step-entry scroll effect calls `opts.scrollToTarget` when set, otherwise `scrollTargetIntoView` as before. Only the primary popover calls it, so it runs once per step and `getPopover` returns the primary; companion popovers don't scroll when it's set. `getPopover` reads a ref, because the popover may mount after the scroll starts.
+- `src/popover.tsx`: the step-entry scroll effect calls `opts.scrollToTarget` when set, otherwise `scrollTargetIntoView` as before. Only the primary popover calls it, so it runs once per step and `getPopover` returns the primary; companion popovers don't scroll when it's set. `getPopover` reads a ref, because the popover may mount after the scroll starts. The effect also re-runs when the reduced-motion setting changes (unchanged for the built-in scroll); a ref holding the step key of the last call keeps `scrollToTarget` to one call per step.
 - `README.md`: the option, in the Behavior list and the full-width section.
 
 **Estimated diff size**: ~25 lines + tests + docs.
 
-**Tests** (`popover.test.tsx`): called once per step entry instead of the default (not on `refresh()`; again on a new step); `smooth` is false with `smoothScroll: false`; `getPopover()` returns the popover once mounted; in a group step it's called once, for the primary's target, with `getPopover()` returning the primary, and the companion isn't scrolled (without the option both still are). The existing scroll tests cover the unchanged default.
+**Tests** (`popover.test.tsx`): called once per step entry instead of the default (not on `refresh()`, nor when the reduced-motion setting changes during the step; again on a new step, with the new setting); `smooth` is false with `smoothScroll: false`; `getPopover()` returns the popover once mounted; in a group step it's called once, for the primary's target, with `getPopover()` returning the primary, and the companion isn't scrolled (without the option both still are). The existing scroll tests cover the unchanged default.

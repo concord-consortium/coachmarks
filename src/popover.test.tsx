@@ -417,6 +417,58 @@ describe("Popover", () => {
     expect(scrollTargetIntoView).not.toHaveBeenCalled();
   });
 
+  it("scrollToTarget isn't called again when the reduced-motion setting changes during a step", () => {
+    let reduced = false;
+    let notify: ((e: MediaQueryListEvent) => void) | null = null;
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({
+          matches: query.includes("reduce") ? reduced : false,
+          media: query,
+          addEventListener: (
+            _: string,
+            cb: (e: MediaQueryListEvent) => void,
+          ) => {
+            if (query.includes("reduce")) notify = cb;
+          },
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList,
+    );
+    const anchor1 = makeAnchorEl();
+    const anchor2 = makeAnchorEl({
+      left: 300,
+      top: 100,
+      width: 50,
+      height: 30,
+    });
+    const container = makeContainer();
+    const scrollToTarget = vi.fn();
+    const step1: PopoverSpec = { element: anchor1, popover: { title: "A" } };
+    const step2: PopoverSpec = { element: anchor2, popover: { title: "B" } };
+    const { store } = makeStore(step1, { scrollToTarget });
+    render(<Popover store={store} popoverIndex={0} container={container} />);
+    expect(scrollToTarget).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      reduced = true;
+      notify?.({ matches: true } as MediaQueryListEvent);
+    });
+    expect(scrollToTarget).toHaveBeenCalledTimes(1);
+
+    // The next step uses the new setting.
+    act(() => {
+      store.setState((s) => ({
+        ...s,
+        steps: [step2],
+        currentStep: step2,
+        currentPopovers: [step2],
+        seqId: s.seqId + 1,
+      }));
+    });
+    expect(scrollToTarget).toHaveBeenCalledTimes(2);
+    expect(scrollToTarget.mock.calls[1][1].smooth).toBe(false);
+  });
+
   it("scrollToTarget in a group step: called once, for the primary; the companion isn't scrolled", async () => {
     const primaryAnchor = makeAnchorEl();
     const companionAnchor = makeAnchorEl({

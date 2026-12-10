@@ -718,6 +718,9 @@ function PopoverContent({
   // shouldn't replay the scroll. `spec` and `opts.smoothScroll` are read fresh at
   // effect time but only `activeIndex` / `prefersReducedMotion` retrigger.
   const prefersReducedMotion = useReducedMotion();
+  // The step scrollToTarget was last called for. A change in the reduced-motion setting
+  // re-runs this effect within the step; the app's scroll isn't repeated for it.
+  const scrolledToTargetFor = useRef<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only retrigger on step change.
   useEffect(() => {
     if (!anchored) return;
@@ -725,7 +728,8 @@ function PopoverContent({
     if (opts.scrollToTarget) {
       // Only the primary popover calls it, once per step, for the step's main target.
       // Companion popovers aren't scrolled into view when the app does the scrolling.
-      if (isPrimary) {
+      if (isPrimary && scrolledToTargetFor.current !== stepKey) {
+        scrolledToTargetFor.current = stepKey;
         opts.scrollToTarget(target, {
           smooth: (opts.smoothScroll ?? true) && !prefersReducedMotion,
           getPopover: () => popoverElRef.current,
