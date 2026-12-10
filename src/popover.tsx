@@ -691,16 +691,18 @@ function PopoverContent({
 
   // A blocked page (`blockPage`) is modal, so focus must stay inside the tour. Removing a
   // companion popover (closed, or dropped because its target disappeared) that had focus
-  // sends focus to <body>; the primary takes it back.
-  const dismissedCount = useStore(store, (s) => s.dismissedPopoverIndices.size);
+  // sends focus to <body>; the primary takes it back. This watches the dismissed set, not
+  // its size: each step entry stores a new set, so a step change that keeps the same
+  // number of dismissed companions (but removes the focused one) still runs it.
+  const dismissed = useStore(store, (s) => s.dismissedPopoverIndices);
   useEffect(() => {
-    if (!isPrimary || !popoverEl || !opts.blockPage || dismissedCount === 0) {
+    if (!isPrimary || !popoverEl || !opts.blockPage || dismissed.size === 0) {
       return;
     }
     if (!container.contains(document.activeElement)) {
       popoverEl.focus({ preventScroll: true });
     }
-  }, [isPrimary, popoverEl, opts.blockPage, dismissedCount, container]);
+  }, [isPrimary, popoverEl, opts.blockPage, dismissed, container]);
 
   // Scroll-into-view (anchored only) — runs on every step transition.
   // Intentionally NOT keyed on `opts.smoothScroll` — changing the option mid-step

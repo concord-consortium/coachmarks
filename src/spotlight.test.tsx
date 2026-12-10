@@ -767,6 +767,45 @@ describe("blockPage", () => {
       expect(document.activeElement).toBe(primary);
     });
 
+    it("a step change that drops the focused companion moves focus to the primary, even with as many companions dropped as before", async () => {
+      pageContent();
+      const engine = makeEngine({ blockPage: true });
+      await act(async () => {
+        engine.drive([
+          {
+            popovers: [
+              { element: makeAnchor(A), popover: { title: "One" } },
+              { element: makeAnchor(B), popover: { title: "Companion" } },
+              { target: "#missing-1", popover: { title: "Gone" } },
+            ],
+          },
+          {
+            popovers: [
+              { element: makeAnchor(A), popover: { title: "Two" } },
+              // The focus owner, but its target is missing, so it's dropped on entry.
+              {
+                target: "#missing-2",
+                initialFocus: true,
+                popover: { title: "Gone too" },
+              },
+              { element: makeAnchor(B), popover: { title: "Other" } },
+            ],
+          },
+        ]);
+      });
+      await flushReact();
+      const [, companion] = screen.getAllByTestId("coachmarks-popover");
+      within(companion).getByTestId("coachmarks-popover-close-btn").focus();
+
+      await act(async () => {
+        engine.moveNext();
+      });
+      await wait(50);
+      expect(screen.getByText("Two")).toBeTruthy();
+      const [primary] = screen.getAllByTestId("coachmarks-popover");
+      expect(document.activeElement).toBe(primary);
+    });
+
     it("leaves focus alone when it's elsewhere in the tour", async () => {
       const { engine, primary } = await blockedGroup({ blockPage: true });
       const close = within(primary).getByTestId("coachmarks-popover-close-btn");
