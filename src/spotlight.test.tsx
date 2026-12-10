@@ -739,6 +739,41 @@ describe("blockPage", () => {
     });
   });
 
+  describe("when focus leaves the tour", () => {
+    async function focusOut(args: CreateCoachmarksEngineArgs) {
+      const { button } = pageContent();
+      const engine = makeEngine(args);
+      await act(async () => {
+        engine.drive([
+          { element: makeAnchor(A), popover: { title: "One" } },
+          { element: makeAnchor(B), popover: { title: "Two" } },
+        ]);
+      });
+      await flushReact();
+      screen.getByTestId("coachmarks-popover-close-btn").focus();
+      // Focus moves out of the tour (in a browser: to its toolbar, past the last button).
+      await act(async () => {
+        button.focus();
+      });
+      return within(dialog())
+        .getAllByRole("button")
+        .map((b) => b.getAttribute("tabindex"));
+    }
+
+    it("keeps the popover's buttons in the Tab order when the page is blocked", async () => {
+      // Under blockPage they're the only things Tab can reach; without them, focus could
+      // never come back into the tour.
+      const tabindexes = await focusOut({ blockPage: true });
+      expect(tabindexes.length).toBeGreaterThan(0);
+      for (const t of tabindexes) expect(t).toBeNull();
+    });
+
+    it("is unchanged without blockPage (floating-ui takes them out of the Tab order)", async () => {
+      const tabindexes = await focusOut({});
+      for (const t of tabindexes) expect(t).toBe("-1");
+    });
+  });
+
   describe('with initialFocus: "first-button"', () => {
     async function startFromPageButton(args: CreateCoachmarksEngineArgs) {
       const { button } = pageContent();

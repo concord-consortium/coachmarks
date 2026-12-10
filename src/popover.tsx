@@ -1081,7 +1081,11 @@ function PopoverContent({
   }
 
   return (
-    <FloatingPortal root={container}>
+    // FloatingPortal's preserveTabOrder sets tabindex="-1" on everything in the portal once
+    // focus leaves it. Under blockPage the rest of the page is inert, so Tab would then
+    // have nothing to reach and could never come back into the tour. The library doesn't
+    // use floating-ui's focus manager, which that option is for.
+    <FloatingPortal root={container} preserveTabOrder={!opts.blockPage}>
       <div
         ref={setFloating}
         style={inlineStyles}
