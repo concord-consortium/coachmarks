@@ -419,8 +419,12 @@ interface EngineHandle {
 
 `moveNext` on the last step of a `drive()` sequence fires `onDestroyed` and tears the
 engine down — same path as the "Done" button. `refresh()` re-runs floating-ui positioning
-for every popover in the active step. `dismissPopover(idx)` is the imperative equivalent
-of clicking a popover's close button under `"individual"` mode.
+for every popover in the active step, and re-measures the outline rings and spotlight.
+Under `layout: "full-width"`, floating-ui doesn't place the card: `refresh()` re-places it
+at once instead. While a new step's card waits for its target to stop moving,
+`refresh()` doesn't move it; the card is measured afresh when the wait ends.
+`dismissPopover(idx)` is the imperative equivalent of clicking a popover's close button
+under `"individual"` mode.
 
 On a bare `PopoverSpec` step (not a `PopoverGroup`), `dismissPopover(0)` cancels the
 step (calls `onCancelRequested`) but does **not** fire `onPopoverDismissed` — bare steps
