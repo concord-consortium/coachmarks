@@ -19,6 +19,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { type EngineLiveState, dismissBehaviorOf } from "./engine-state";
 import {
@@ -29,6 +30,7 @@ import {
 import { highlightRect, ringTargetOf } from "./highlight-rect";
 import { CloseIcon } from "./icons/close";
 import { markdownToPlainText, renderMarkdown } from "./markdown";
+import { blockingEngineCount, subscribeBlockingEngines } from "./page-block";
 import { renderProgressText } from "./progress-text";
 import { scrollTargetIntoView } from "./scroll-into-view";
 import { type Store, useStore } from "./store";
@@ -335,6 +337,13 @@ function PopoverContent({
   const shownPopovers = useStore(
     store,
     (s) => s.currentPopovers.length - s.dismissedPopoverIndices.size,
+  );
+  // Engines holding the page block now (`blockPage`). Their containers all stay usable,
+  // so a popover is modal only when no other blocking engine is open.
+  const blockingEngines = useSyncExternalStore(
+    subscribeBlockingEngines,
+    blockingEngineCount,
+    blockingEngineCount,
   );
   const dismissBehavior = useStore(store, (s) =>
     s.currentStep ? dismissBehaviorOf(s.currentStep) : "group",
@@ -1082,7 +1091,12 @@ function PopoverContent({
         // when the step shows this one popover: in a group step, a modal primary would put
         // its still-usable companions out of reach. Otherwise the dialog is non-modal.
         aria-modal={
-          isPrimary && opts.blockPage && shownPopovers === 1 ? "true" : "false"
+          isPrimary &&
+          opts.blockPage &&
+          shownPopovers === 1 &&
+          blockingEngines <= 1
+            ? "true"
+            : "false"
         }
         {...(hasTitle
           ? { "aria-labelledby": titleId }

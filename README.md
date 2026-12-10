@@ -231,12 +231,13 @@ engine.drive([
   only call `onCancelRequested`, so the page stays blocked until you call `destroy()`.
   Done destroys the engine, so it unblocks. While blocked, a step that shows a single
   popover has `aria-modal="true"` (a group step keeps `"false"`, so its companions stay
-  reachable), and focus is kept inside the tour: when a step starts and focus isn't
-  already in it, it moves into the popover, so `initialFocus: "none"` acts like
-  `"popover"`, and `"first-button"` falls back to the popover when no button is usable;
-  and when a companion popover that has focus is removed, focus moves to the
-  primary popover. Two engines that both block the page share one block, which ends when the
-  last of them is destroyed. Leave it off for action-gated tours, whose steps need the page.
+  reachable, and so do two blocking engines open at once), and focus is kept inside
+  the tour: when a step starts and focus isn't already in it, it moves into the
+  popover, so `initialFocus: "none"` acts like `"popover"`, and `"first-button"` falls
+  back to the popover when no button is usable; and when a companion popover that has
+  focus is removed, focus moves to the primary popover. Two engines that both block the
+  page share one block, which ends when the last of them is destroyed. Leave it off for
+  action-gated tours, whose steps need the page.
 - **Your own scrolling** (`scrollToTarget`): the library scrolls each step's target into
   view with `scrollIntoView({ block: "nearest" })`. Pass `scrollToTarget(el, { smooth,
   getPopover })` to do it yourself instead, for example to put the target a third of the

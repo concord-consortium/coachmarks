@@ -206,7 +206,8 @@ export interface EngineOptions {
   spotlight?: boolean | SpotlightOptions;
   /** Make the rest of the page `inert` (no clicks, no focus, hidden from assistive
    *  technology) from the first step until `destroy()`. A step that shows a single
-   *  popover is then announced as a modal dialog. Focus is kept inside the tour: when a
+   *  popover is then announced as a modal dialog, unless another blocking engine is open
+   *  too. Focus is kept inside the tour: when a
    *  step starts and focus isn't already in it, it moves into the popover, so
    *  `initialFocus: "none"` acts like `"popover"` here, and `"first-button"` falls back
    *  to the popover when no button is usable. Default false. */

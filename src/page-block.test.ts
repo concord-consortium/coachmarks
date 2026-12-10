@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { blockPage as realBlockPage } from "./page-block";
+import {
+  blockingEngineCount,
+  blockPage as realBlockPage,
+  subscribeBlockingEngines,
+} from "./page-block";
 
 // Every block is released after its test, so no test's observer outlives it.
 const releases: (() => void)[] = [];
@@ -151,5 +155,29 @@ describe("blockPage with two blocks at once", () => {
     expect(page.hasAttribute("inert")).toBe(true);
     releaseB();
     expect(page.hasAttribute("inert")).toBe(false);
+  });
+});
+
+describe("blockingEngineCount", () => {
+  it("counts engines, not blocks, and notifies only when that number changes", () => {
+    const a = child();
+    const b = child();
+    const calls: number[] = [];
+    const unsubscribe = subscribeBlockingEngines(() =>
+      calls.push(blockingEngineCount()),
+    );
+    const releaseA = blockPage(a);
+    const releaseA2 = blockPage(a);
+    const releaseB = blockPage(b);
+    expect(blockingEngineCount()).toBe(2);
+    releaseA2();
+    releaseA();
+    releaseB();
+    expect(blockingEngineCount()).toBe(0);
+    // A's second block and its first release don't change the number of engines.
+    expect(calls).toEqual([1, 2, 1, 0]);
+    unsubscribe();
+    blockPage(a);
+    expect(calls).toEqual([1, 2, 1, 0]);
   });
 });

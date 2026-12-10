@@ -605,6 +605,29 @@ describe("blockPage", () => {
     expect(main.hasAttribute("inert")).toBe(false);
   });
 
+  it("two blocking engines open at once: neither is modal, until one is destroyed", async () => {
+    const { engine: first } = await startTour({ blockPage: true });
+    expect(dialog().getAttribute("aria-modal")).toBe("true");
+    const second = makeEngine({ blockPage: true });
+    await act(async () => {
+      second.highlight({
+        element: makeAnchor(B),
+        popover: { title: "Second" },
+      });
+    });
+    await flushReact();
+    const dialogs = screen.getAllByTestId("coachmarks-popover");
+    expect(dialogs).toHaveLength(2);
+    for (const d of dialogs) expect(d.getAttribute("aria-modal")).toBe("false");
+
+    await act(async () => {
+      first.destroy();
+    });
+    await flushReact();
+    expect(dialog().getAttribute("aria-modal")).toBe("true");
+    expect(screen.getByText("Second")).toBeTruthy();
+  });
+
   it("a blocked group step marks none of its popovers modal, until only the primary is left", async () => {
     pageContent();
     const engine = makeEngine({ blockPage: true });

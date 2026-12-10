@@ -8,6 +8,26 @@ const blockers = new Map<Element, number>();
 /** The elements this module made inert. Elements that were already inert are not here. */
 const blocked = new Set<Element>();
 let observer: MutationObserver | null = null;
+/** Called when the number of blocking engines changes. */
+const listeners = new Set<() => void>();
+
+function notify() {
+  for (const listener of listeners) listener();
+}
+
+/** How many engines hold the page block now. */
+export function blockingEngineCount(): number {
+  return blockers.size;
+}
+
+/** Calls `listener` whenever `blockingEngineCount()` changes. Returns the unsubscribe
+ *  function. */
+export function subscribeBlockingEngines(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
 
 function block(node: Node) {
   if (!(node instanceof Element) || blockers.has(node)) return;
@@ -25,6 +45,7 @@ function block(node: Node) {
  *  watched, when the last block ends; only the elements this module made inert are
  *  cleared. */
 export function blockPage(container: HTMLElement): () => void {
+  const isNewEngine = !blockers.has(container);
   blockers.set(container, (blockers.get(container) ?? 0) + 1);
   if (blocked.delete(container)) container.removeAttribute("inert");
   for (const child of Array.from(document.body.children)) block(child);
@@ -38,18 +59,24 @@ export function blockPage(container: HTMLElement): () => void {
     });
     observer.observe(document.body, { childList: true });
   }
+  if (isNewEngine) notify();
 
   let released = false;
   return () => {
     if (released) return;
     released = true;
     const count = (blockers.get(container) ?? 1) - 1;
-    if (count > 0) blockers.set(container, count);
-    else blockers.delete(container);
-    if (blockers.size > 0) return;
-    observer?.disconnect();
-    observer = null;
-    for (const el of blocked) el.removeAttribute("inert");
-    blocked.clear();
+    if (count > 0) {
+      blockers.set(container, count);
+      return;
+    }
+    blockers.delete(container);
+    if (blockers.size === 0) {
+      observer?.disconnect();
+      observer = null;
+      for (const el of blocked) el.removeAttribute("inert");
+      blocked.clear();
+    }
+    notify();
   };
 }
