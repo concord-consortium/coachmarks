@@ -304,6 +304,53 @@ describe('layout: "full-width"', () => {
     expect(isSliding()).toBe(false);
   });
 
+  describe("refresh()", () => {
+    async function placed() {
+      const boundary = makeLaidOutDiv(BOUNDARY);
+      let top = 200;
+      const anchor = makeAnchor({ left: 100, top, width: 80, height: 40 });
+      vi.spyOn(anchor, "getBoundingClientRect").mockImplementation(
+        () => new DOMRect(100, top, 80, 40),
+      );
+      const engine = fullWidthEngine(boundary);
+      await act(async () => {
+        engine.highlight({ element: anchor, popover: { title: "T" } });
+      });
+      await settle();
+      expect(cardPos().top).toBe("254px");
+      return {
+        engine,
+        moveTo: (t: number) => {
+          top = t;
+        },
+      };
+    }
+
+    it("re-places the card at once, without waiting for the target to settle", async () => {
+      const { engine, moveTo } = await placed();
+      moveTo(300);
+      await act(async () => {
+        engine.refresh();
+      });
+      await flushReact();
+      expect(cardPos().top).toBe(`${300 + 40 + 14}px`);
+      expect(isSliding()).toBe(false);
+    });
+
+    it("called on every scroll, it doesn't stop the card following the target", async () => {
+      const { engine, moveTo } = await placed();
+      for (const t of [280, 260, 240]) {
+        moveTo(t);
+        await act(async () => {
+          engine.refresh();
+          window.dispatchEvent(new Event("scroll"));
+        });
+        await flushReact();
+        expect(cardPos().top).toBe(`${t + 40 + 14}px`);
+      }
+    });
+  });
+
   describe("a step with no target", () => {
     it("is centered in the boundary with no arrow, ignoring its position and arrow", async () => {
       const boundary = makeLaidOutDiv(BOUNDARY);

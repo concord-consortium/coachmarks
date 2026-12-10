@@ -772,11 +772,13 @@ function PopoverContent({
   const fullWidthPlacedFor = fullWidthPlace?.stepKey ?? null;
   const [sliding, setSliding] = useState(false);
   const canSlide = !prefersReducedMotion && opts.animate !== false;
+  // Re-places the card at once, once the step's hold is over; refresh() calls it.
+  const placeNowRef = useRef<(() => void) | null>(null);
 
   // Step entry: hold the card where it is until the target's highlighted rect stops
   // moving (its scroll into view has ended), then place it, sliding from the last step's
   // position. Within a step, autoUpdate keeps it on the target with no slide.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: stepKey and refreshTick restart the hold.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: stepKey restarts the hold.
   useEffect(() => {
     if (!boundaryEl || !popoverEl) return;
     const anchoredSpec = isAnchored(spec) ? spec : null;
@@ -855,22 +857,33 @@ function PopoverContent({
             if (!holding) place(false);
           });
     boundaryObserver?.observe(boundaryEl);
+    placeNowRef.current = () => {
+      if (!holding) place(false);
+    };
     return () => {
       cancelAnimationFrame(frame);
       stopFollowing();
       boundaryObserver?.disconnect();
+      placeNowRef.current = null;
     };
   }, [
     boundaryEl,
     popoverEl,
     spec,
     stepKey,
-    refreshTick,
     fwInset,
     fwGap,
     fwTopPadding,
     canSlide,
   ]);
+
+  // refresh() re-places the card at once. It doesn't restart the step-entry hold: an app
+  // calling it while the page scrolls would otherwise keep the card frozen until the scroll
+  // stops. During the hold it does nothing; the hold measures afresh when it ends.
+  useEffect(() => {
+    void refreshTick;
+    placeNowRef.current?.();
+  }, [refreshTick]);
 
   // The slide ends on transitionend; this catches a slide that never ran.
   useEffect(() => {
