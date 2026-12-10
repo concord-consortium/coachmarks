@@ -283,6 +283,49 @@ describe('layout: "full-width"', () => {
     expect(card().style.width).toBe("276px");
   });
 
+  it("keeps the arrow on the target when a boundary resize changes the card's width", async () => {
+    // A 1px border on each side. As in a browser, clientWidth is read from the DOM, so
+    // during a render it still has the width from before that render.
+    const cardOnly = (el: HTMLElement, value: number) =>
+      isCard(el) ? value : 0;
+    vi.spyOn(HTMLElement.prototype, "clientLeft", "get").mockImplementation(
+      function (this: HTMLElement) {
+        return cardOnly(this, 1);
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(
+      function (this: HTMLElement) {
+        return cardOnly(this, (Number.parseFloat(this.style.width) || 0) - 2);
+      },
+    );
+    // The arrow's left is `calc(50% - 8px + <offset>px)` (8px is half the arrow's
+    // width), which jsdom shortens to one number.
+    const arrowLeft = () =>
+      card().querySelector<SVGElement>("svg[class^='coachmarks-popover-arrow']")
+        ?.style.left;
+    const boundary = makeLaidOutDiv(BOUNDARY);
+    // The target's center is at x = 140, which is 78px from the card's left edge (x = 62).
+    const anchor = makeAnchor({ left: 100, top: 200, width: 80, height: 40 });
+    const engine = fullWidthEngine(boundary);
+    await act(async () => {
+      engine.highlight({ element: anchor, popover: { title: "T" } });
+    });
+    await settle();
+    // The offset is from the center of the padding box: 78 - (1 + 364 / 2) = -105.
+    expect(arrowLeft()).toBe("calc(50% - 113px)");
+
+    vi.spyOn(boundary, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(50, 100, 300, 800),
+    );
+    await fireResize(boundary);
+    // The card's own resize re-runs placement; its position doesn't change.
+    await fireResize(card());
+    expect(card().style.width).toBe("276px");
+    expect(cardPos().left).toBe("62px");
+    // 78 - (1 + 274 / 2) = -60.
+    expect(arrowLeft()).toBe("calc(50% - 68px)");
+  });
+
   it("re-places the card when only the boundary's height changes, switching below to above", async () => {
     const boundary = makeLaidOutDiv(BOUNDARY);
     const anchor = makeAnchor({ left: 100, top: 500, width: 80, height: 40 });

@@ -1085,12 +1085,21 @@ function PopoverContent({
     };
     // The arrow is on the card's top edge when it's below the target, its bottom edge when
     // it's above or pinned. ViewportArrow offsets from the padding box's center; arrowX is
-    // from the card's left border edge.
+    // from the card's left border edge. The padding box's width comes from the width this
+    // render applies, not from the DOM: after a boundary resize, the DOM still has the old
+    // width here, and the card's own resize then re-places it at the same spot, which
+    // doesn't render again. The borders (and any scrollbar) don't change with the width.
     if (placed && placed.arrowX != null && popoverEl) {
+      const leftEdge = popoverEl.clientLeft;
+      const rightEdge =
+        popoverEl.offsetWidth - popoverEl.clientWidth - popoverEl.clientLeft;
+      const paddingBoxWidth =
+        fullWidthCardWidth != null
+          ? fullWidthCardWidth - leftEdge - rightEdge
+          : popoverEl.clientWidth;
       fullWidthArrow = {
         side: placed.side === "below" ? "top" : "bottom",
-        offset:
-          placed.arrowX - (popoverEl.clientLeft + popoverEl.clientWidth / 2),
+        offset: placed.arrowX - (leftEdge + paddingBoxWidth / 2),
       };
     }
   }
