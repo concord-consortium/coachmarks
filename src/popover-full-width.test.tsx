@@ -416,6 +416,46 @@ describe('layout: "full-width"', () => {
       expect(isSliding()).toBe(true);
     });
 
+    describe("a scroll during the slide", () => {
+      async function slideToThird() {
+        let top = 300;
+        const a2 = makeAnchor({ left: 70, top, width: 120, height: 40 });
+        vi.spyOn(a2, "getBoundingClientRect").mockImplementation(
+          () => new DOMRect(70, top, 120, 40),
+        );
+        const engine = await driveThree({}, a2);
+        await next(engine);
+        await settle();
+        await next(engine);
+        await settle();
+        expect(cardPos().top).toBe("354px");
+        expect(isSliding()).toBe(true);
+        return {
+          scrollTo: async (newTop: number) => {
+            top = newTop;
+            await act(async () => {
+              window.dispatchEvent(new Event("scroll"));
+            });
+            await flushReact();
+          },
+        };
+      }
+
+      it("ends the slide when it moves the target: the card follows at once", async () => {
+        const { scrollTo } = await slideToThird();
+        await scrollTo(250);
+        expect(cardPos().top).toBe(`${250 + 40 + 14}px`);
+        expect(isSliding()).toBe(false);
+      });
+
+      it("keeps the slide when the target hasn't moved", async () => {
+        const { scrollTo } = await slideToThird();
+        await scrollTo(300);
+        expect(cardPos().top).toBe("354px");
+        expect(isSliding()).toBe(true);
+      });
+    });
+
     it("does not slide under prefers-reduced-motion", async () => {
       vi.spyOn(window, "matchMedia").mockImplementation(
         (query: string) =>

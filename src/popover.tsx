@@ -782,6 +782,7 @@ function PopoverContent({
       anchoredSpec
         ? highlightRect(anchoredSpec, opts)
         : boundaryEl.getBoundingClientRect();
+    let lastPlaced: FullWidthPlacement | null = null;
     const place = (slide: boolean) => {
       const result = computeFullWidthPlacement(
         anchoredSpec ? highlightRect(anchoredSpec, opts) : null,
@@ -794,16 +795,22 @@ function PopoverContent({
           arrowWidth: opts.arrow?.width ?? 14,
         },
       );
+      const same = (a: FullWidthPlacement | null | undefined) =>
+        a != null &&
+        a.x === result.x &&
+        a.y === result.y &&
+        a.side === result.side &&
+        a.arrowX === result.arrowX;
       setFullWidthPlace((prev) =>
-        prev?.stepKey === stepKey &&
-        prev.result.x === result.x &&
-        prev.result.y === result.y &&
-        prev.result.side === result.side &&
-        prev.result.arrowX === result.arrowX
+        prev?.stepKey === stepKey && same(prev.result)
           ? prev
           : { result, stepKey },
       );
       if (slide) setSliding(true);
+      // Following the target within a step is immediate: a move during the slide ends it.
+      // A call that doesn't move the card leaves the slide alone.
+      else if (lastPlaced && !same(lastPlaced)) setSliding(false);
+      lastPlaced = result;
     };
 
     const prev = fullWidthPlaceRef.current;

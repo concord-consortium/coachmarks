@@ -65,7 +65,7 @@ An opt-in layout, measured against a host-supplied boundary element (DataGOAT pa
 - **Moving between steps, the card slides** from where it was to where the next step puts it (prototype: `.coach-tour-card`, `transition: top 0.28s`). This includes moving to and from a step with no target. The card is never shown at a stale or off-screen position:
   - It moves only once the page has finished scrolling the next target into view, so it slides straight to the right place. Until then it stays where it was, showing the next step's content.
   - The first step's card appears in place, with no slide. It stays hidden until it's placed.
-  - Following scrolling and resizing within a step is immediate, not a slide.
+  - Following scrolling and resizing within a step is immediate, not a slide. A scroll or resize that moves the card while it's still sliding ends the slide, and the card jumps to its target.
   - No slide under `prefers-reduced-motion` or `animate: false`; the card jumps to its new place once the scroll ends.
 - Only the primary popover uses this layout. Companion popovers in a group step keep the default placement.
 - Without this option, placement is unchanged. A missing boundary falls back to the default layout with a one-time warning.
