@@ -50,9 +50,17 @@ export function computeFullWidthPlacement(
   const x = boundary.left + inset;
   const boundaryBottom = boundary.top + boundary.height;
   const highest = boundary.top + topPadding;
+  // The card stays inside the boundary, so its buttons stay usable: a target scrolled out
+  // of the boundary doesn't take it along, and a centered card taller than the boundary
+  // isn't pushed above it. A card taller than the boundary keeps its top in view.
+  const keepInside = (y: number) =>
+    Math.max(
+      highest,
+      Math.min(y, boundaryBottom - BOTTOM_PADDING - card.height),
+    );
 
   if (!target) {
-    const y = boundary.top + boundary.height / 2 - card.height / 2;
+    const y = keepInside(boundary.top + boundary.height / 2 - card.height / 2);
     return { x, y, width, side: "center", arrowX: null };
   }
 
@@ -84,13 +92,6 @@ export function computeFullWidthPlacement(
   const arrowX =
     maxX < minX ? width / 2 : Math.min(Math.max(center, minX), maxX);
 
-  // A target scrolled out of the boundary doesn't take the card with it: the card stays
-  // inside, so its buttons stay usable. Only a target fully outside the boundary is
-  // affected. A card taller than the boundary keeps its top in view.
-  y = Math.max(
-    highest,
-    Math.min(y, boundaryBottom - BOTTOM_PADDING - card.height),
-  );
-
-  return { x, y, width, side, arrowX };
+  // Only a target fully outside the boundary is affected.
+  return { x, y: keepInside(y), width, side, arrowX };
 }

@@ -91,6 +91,18 @@ describe("computeFullWidthPlacement", () => {
     expect(r.arrowX).toBeNull();
   });
 
+  it("keeps a centered card taller than the boundary with its top in view", () => {
+    // Centered, its top would be 100 + 400 - 450 = 50, above the boundary.
+    const r = computeFullWidthPlacement(
+      null,
+      { height: 900 },
+      boundary,
+      settings,
+    );
+    expect(r.side).toBe("center");
+    expect(r.y).toBe(100 + 10);
+  });
+
   it("points the arrow at the target's center, measured from the card's left edge", () => {
     // target center 100 + 40 = 140; card left 62
     const r = computeFullWidthPlacement(target(200), card, boundary, settings);

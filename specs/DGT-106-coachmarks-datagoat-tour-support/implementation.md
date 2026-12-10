@@ -117,13 +117,13 @@ Design rules:
   - **Pinned** at `boundary.top + topPadding` if `target.height > boundary.height - (topPadding + card.height + gap) - 12`. This is the prototype's `tooTallToFit`.
   - Otherwise **above**: `y = max(boundary.top + topPadding, target.top - gap - card.height)`.
   - **Center** with no arrow when there's no target.
-  - An anchored card's `y` is then kept between `boundary.top + topPadding` and `boundary.bottom - 12 - card.height` (the top limit wins for a card taller than the boundary), so a target scrolled out of the boundary doesn't take the card with it.
+  - Every card's `y`, centered ones included, is then kept between `boundary.top + topPadding` and `boundary.bottom - 12 - card.height` (the top limit wins for a card taller than the boundary), so a target scrolled out of the boundary doesn't take the card with it, and a centered card taller than the boundary isn't pushed above it.
   - `arrowX` is the target's center relative to the card, clamped at least 12px from each corner.
 - `src/full-width-placement.test.ts` (new).
 
 **Estimated diff size**: ~60 lines + tests.
 
-**Tests**: below when it fits; above when it doesn't; pinned for a tall target; never above `boundary.top + topPadding`; centered with no arrow without a target; `arrowX` tracking the target's center and clamping near both edges; the width formula; the card staying inside the boundary when its target is scrolled above or below it.
+**Tests**: below when it fits; above when it doesn't; pinned for a tall target; never above `boundary.top + topPadding`; centered with no arrow without a target; `arrowX` tracking the target's center and clamping near both edges; the width formula; the card staying inside the boundary when its target is scrolled above or below it; a centered card taller than the boundary keeping its top in view.
 
 #### Wiring into the popover
 
