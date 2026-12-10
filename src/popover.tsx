@@ -19,13 +19,26 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { type EngineLiveState, dismissBehaviorOf } from "./engine-state";
+import {
+  FULL_WIDTH_DEFAULTS,
+  type FullWidthPlacement,
+  computeFullWidthPlacement,
+} from "./full-width-placement";
+import { highlightRect, ringTargetOf } from "./highlight-rect";
 import { CloseIcon } from "./icons/close";
 import { markdownToPlainText, renderMarkdown } from "./markdown";
+import {
+  blockingContainers,
+  blockingEngineCount,
+  subscribeBlockingEngines,
+} from "./page-block";
 import { renderProgressText } from "./progress-text";
 import { scrollTargetIntoView } from "./scroll-into-view";
 import { type Store, useStore } from "./store";
+import { transitionTimeout } from "./transition-time";
 import type {
   AnchoredPopover,
   EngineOptions,
@@ -48,8 +61,24 @@ const previousToByStore = new WeakMap<
   { seqId: number; index: number }
 >();
 
+// Full width: a step change holds the card until the target's highlighted rect has been
+// unchanged for this many animation frames (its scroll into view has ended, or never
+// started), or until the cap.
+const SETTLE_FRAMES = 3;
+const SETTLE_CAP_MS = 1000;
+// Fallback for removing the sliding class when no transitionend arrives (e.g. the card
+// didn't move). A longer slide set by the app waits for that slide instead.
+const SLIDE_CLEAR_MS = 1000;
+
 // The live region empties this long after it fills, so browsing the dialog doesn't find its text twice.
 const ANNOUNCEMENT_LIFETIME_MS = 5000;
+
+/** True when focus is inside the container of any engine that blocks the page. With two
+ *  blocking tours open, focus in either one is inside a tour, so neither takes it. */
+function focusInBlockingTour(): boolean {
+  const active = document.activeElement;
+  return blockingContainers().some((c) => c.contains(active));
+}
 
 interface PopoverProps {
   store: Store<EngineLiveState>;
@@ -316,17 +345,40 @@ function PopoverContent({
   // effects below so re-entrant highlight() to a new spec retriggers them even when
   // the activeIndex value is unchanged (0 → 0).
   const seqId = useStore(store, (s) => s.seqId);
+  // How many popovers the step shows now (a group's dismissed companions don't count).
+  const shownPopovers = useStore(
+    store,
+    (s) => s.currentPopovers.length - s.dismissedPopoverIndices.size,
+  );
+  // Engines holding the page block now (`blockPage`). Their containers all stay usable,
+  // so a popover is modal only when no other blocking engine is open.
+  const blockingEngines = useSyncExternalStore(
+    subscribeBlockingEngines,
+    blockingEngineCount,
+    blockingEngineCount,
+  );
   const dismissBehavior = useStore(store, (s) =>
     s.currentStep ? dismissBehaviorOf(s.currentStep) : "group",
   );
 
   const arrowRef = useRef<SVGSVGElement>(null);
   const [popoverEl, setPopoverEl] = useState<HTMLElement | null>(null);
+  // Read lazily by a consumer's scrollToTarget (the element may mount after the scroll starts).
+  const popoverElRef = useRef<HTMLElement | null>(null);
+  popoverElRef.current = popoverEl;
   const titleId = useId();
   const descriptionId = useId();
 
   const isPrimary = popoverIndex === 0;
   const anchored = isAnchored(spec);
+  // `layout: "full-width"`: the primary popover is placed by computeFullWidthPlacement, not
+  // floating-ui. Root keeps its element across every step so it can slide between them.
+  const boundaryEl = useStore(store, (s) =>
+    isPrimary ? (s.fullWidthBoundary ?? null) : null,
+  );
+  const fullWidth = boundaryEl != null;
+  // floating-ui places anchored popovers outside the full-width layout.
+  const floated = anchored && !fullWidth;
 
   // Drag (anchored only).
   const dragResetKey = `${activeIndex}:${popoverIndex}`;
@@ -443,7 +495,7 @@ function PopoverContent({
       strategy: "fixed",
       placement: dragPlacement ?? userPlacement,
       middleware,
-      whileElementsMounted: anchored ? autoUpdate : undefined,
+      whileElementsMounted: floated ? autoUpdate : undefined,
     });
 
   const contextRef = useRef(context);
@@ -451,17 +503,17 @@ function PopoverContent({
 
   // Set anchored reference on `useFloating`.
   useEffect(() => {
-    if (anchored) {
+    if (floated) {
       refs.setReference((spec as AnchoredPopover).element);
     }
-  }, [anchored, spec, refs]);
+  }, [floated, spec, refs]);
 
   const setFloating = useCallback(
     (el: HTMLElement | null) => {
-      if (anchored) refs.setFloating(el);
+      if (floated) refs.setFloating(el);
       setPopoverEl(el);
     },
-    [refs, anchored],
+    [refs, floated],
   );
 
   const arrowSide = (placement.split("-")[0] ?? "top") as
@@ -478,7 +530,18 @@ function PopoverContent({
   const isFirst = activeIndex === 0;
   const isLast = activeIndex === stepsLength - 1;
   const showButtons = opts.showButtons ?? ["next", "previous", "close"];
-  const showPrev = showButtons.includes("previous") && !isFirst && !actionGated;
+  // showPreviousOnFirstStep: on the first step of a tour, Previous hands back to the app
+  // (onPreviousFromFirstStep) instead of moving. A one-off highlight() has no tour to
+  // leave, and gated tours never show Previous.
+  const previousLeavesTour =
+    kind === "tour" &&
+    isFirst &&
+    (opts.showPreviousOnFirstStep ?? false) &&
+    !actionGated;
+  const showPrev =
+    showButtons.includes("previous") &&
+    (!isFirst || previousLeavesTour) &&
+    !actionGated;
   const targetUnclickable = useTargetUnclickable(
     anchored ? (spec as AnchoredPopover).element : null,
   );
@@ -490,6 +553,11 @@ function PopoverContent({
   const focusNone = (opts.initialFocus ?? "popover") === "none";
   const nextBtnRef = useRef<HTMLButtonElement>(null);
   const movePrevious = () => {
+    if (previousLeavesTour) {
+      previousToByStore.delete(store);
+      store.getSnapshot().callbacks.onPreviousFromFirstStep?.();
+      return;
+    }
     const active = document.activeElement;
     const inThisTour =
       !!active?.closest(".coachmarks-popover") && container.contains(active);
@@ -592,7 +660,21 @@ function PopoverContent({
   useEffect(() => {
     if (!popoverEl) return;
     if (!shouldFocus) return;
-    if (initialFocus === "none") return;
+    // A blocked page (`blockPage`) is modal, so focus must be inside the tour: the
+    // element that had it may have just become inert, leaving it on <body>. Move it
+    // into the popover unless it's already in a blocked tour (this one, or another tour
+    // that also blocks the page). The dialog then announces itself, so the step's
+    // live-region announcement stays silent.
+    const keepFocusInBlockedTour = () => {
+      if (opts.blockPage && !actionGated && !focusInBlockingTour()) {
+        popoverEl.focus({ preventScroll: true });
+        focusPulledForStep.current = stepKey;
+      }
+    };
+    if (initialFocus === "none") {
+      keepFocusInBlockedTour();
+      return;
+    }
     if (initialFocus === "popover") {
       if (!popoverEl.hasAttribute("tabindex")) {
         popoverEl.setAttribute("tabindex", "-1");
@@ -610,22 +692,65 @@ function PopoverContent({
         const btn = popoverEl.querySelector<HTMLButtonElement>(sel);
         if (btn && !btn.disabled) {
           btn.focus({ preventScroll: true });
-          break;
+          return;
         }
       }
+      // No usable button.
+      keepFocusInBlockedTour();
     }
-  }, [popoverEl, initialFocus, shouldFocus, activeIndex, seqId, degradeSeq]);
+  }, [
+    popoverEl,
+    initialFocus,
+    shouldFocus,
+    activeIndex,
+    seqId,
+    degradeSeq,
+    opts.blockPage,
+    actionGated,
+  ]);
+
+  // A blocked page (`blockPage`) is modal, so focus must stay inside the tour. Removing a
+  // companion popover (closed, or dropped because its target disappeared) that had focus
+  // sends focus to <body>; the primary takes it back, unless focus is in another tour that
+  // also blocks the page. This watches the dismissed set, not its size: each step entry
+  // stores a new set, so a step change that keeps the same number of dismissed companions
+  // (but removes the focused one) still runs it.
+  const dismissed = useStore(store, (s) => s.dismissedPopoverIndices);
+  useEffect(() => {
+    if (!isPrimary || !popoverEl || !opts.blockPage || dismissed.size === 0) {
+      return;
+    }
+    if (!focusInBlockingTour()) {
+      popoverEl.focus({ preventScroll: true });
+    }
+  }, [isPrimary, popoverEl, opts.blockPage, dismissed]);
 
   // Scroll-into-view (anchored only) — runs on every step transition.
   // Intentionally NOT keyed on `opts.smoothScroll` — changing the option mid-step
   // shouldn't replay the scroll. `spec` and `opts.smoothScroll` are read fresh at
   // effect time but only `activeIndex` / `prefersReducedMotion` retrigger.
   const prefersReducedMotion = useReducedMotion();
+  // The step scrollToTarget was last called for. A change in the reduced-motion setting
+  // re-runs this effect within the step; the app's scroll isn't repeated for it.
+  const scrolledToTargetFor = useRef<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only retrigger on step change.
   useEffect(() => {
     if (!anchored) return;
+    const target = (spec as AnchoredPopover).element;
+    if (opts.scrollToTarget) {
+      // Only the primary popover calls it, once per step, for the step's main target.
+      // Companion popovers aren't scrolled into view when the app does the scrolling.
+      if (isPrimary && scrolledToTargetFor.current !== stepKey) {
+        scrolledToTargetFor.current = stepKey;
+        opts.scrollToTarget(target, {
+          smooth: (opts.smoothScroll ?? true) && !prefersReducedMotion,
+          getPopover: () => popoverElRef.current,
+        });
+      }
+      return;
+    }
     scrollTargetIntoView(
-      (spec as AnchoredPopover).element,
+      target,
       opts.smoothScroll ?? true,
       prefersReducedMotion,
     );
@@ -636,6 +761,164 @@ function PopoverContent({
     void refreshTick;
     contextRef.current?.update();
   }, [refreshTick]);
+
+  // ── Full-width layout ──────────────────────────────────────────────────────────────────
+  const fwInset = opts.fullWidth?.inset ?? FULL_WIDTH_DEFAULTS.inset;
+  const fwGap = opts.fullWidth?.gap ?? FULL_WIDTH_DEFAULTS.gap;
+  const fwTopPadding =
+    opts.fullWidth?.topPadding ?? FULL_WIDTH_DEFAULTS.topPadding;
+  // autoUpdate doesn't watch the boundary's size, so a ResizeObserver re-renders with the
+  // new width; the card's own resize then re-runs placement.
+  const [boundaryResizeTick, setBoundaryResizeTick] = useState(0);
+
+  useEffect(() => {
+    if (!boundaryEl || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setBoundaryResizeTick((t) => t + 1));
+    ro.observe(boundaryEl);
+    return () => ro.disconnect();
+  }, [boundaryEl]);
+
+  // Width first: taken from the boundary's rect during render, so the card already has its
+  // full width when its height is measured. The above / below choice then uses the height
+  // the card really has.
+  const fullWidthCardWidth = useMemo(() => {
+    void boundaryResizeTick;
+    if (!boundaryEl) return null;
+    return Math.max(0, boundaryEl.getBoundingClientRect().width - 2 * fwInset);
+  }, [boundaryEl, boundaryResizeTick, fwInset]);
+
+  // The current placement, and the step it was made for.
+  const [fullWidthPlace, setFullWidthPlace] = useState<{
+    result: FullWidthPlacement;
+    stepKey: string;
+  } | null>(null);
+  const fullWidthPlaceRef = useRef(fullWidthPlace);
+  fullWidthPlaceRef.current = fullWidthPlace;
+  const fullWidthPlacedFor = fullWidthPlace?.stepKey ?? null;
+  const [sliding, setSliding] = useState(false);
+  const canSlide = !prefersReducedMotion && opts.animate !== false;
+  // Re-places the card at once, once the step's hold is over; refresh() calls it.
+  const placeNowRef = useRef<(() => void) | null>(null);
+
+  // Step entry: hold the card where it is until the target's highlighted rect stops
+  // moving (its scroll into view has ended), then place it, sliding from the last step's
+  // position. Within a step, autoUpdate keeps it on the target with no slide.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: stepKey restarts the hold.
+  useEffect(() => {
+    if (!boundaryEl || !popoverEl) return;
+    const anchoredSpec = isAnchored(spec) ? spec : null;
+    const measureTarget = () =>
+      anchoredSpec
+        ? highlightRect(anchoredSpec, opts)
+        : boundaryEl.getBoundingClientRect();
+    let lastPlaced: FullWidthPlacement | null = null;
+    const place = (slide: boolean) => {
+      const result = computeFullWidthPlacement(
+        anchoredSpec ? highlightRect(anchoredSpec, opts) : null,
+        { height: popoverEl.offsetHeight },
+        boundaryEl.getBoundingClientRect(),
+        {
+          inset: fwInset,
+          gap: fwGap,
+          topPadding: fwTopPadding,
+          arrowWidth: opts.arrow?.width ?? 14,
+        },
+      );
+      const same = (a: FullWidthPlacement | null | undefined) =>
+        a != null &&
+        a.x === result.x &&
+        a.y === result.y &&
+        a.side === result.side &&
+        a.arrowX === result.arrowX;
+      setFullWidthPlace((prev) =>
+        prev?.stepKey === stepKey && same(prev.result)
+          ? prev
+          : { result, stepKey },
+      );
+      if (slide) setSliding(true);
+      // Following the target within a step is immediate: a move during the slide ends it.
+      // A call that doesn't move the card leaves the slide alone.
+      else if (lastPlaced && !same(lastPlaced)) setSliding(false);
+      lastPlaced = result;
+    };
+
+    const prev = fullWidthPlaceRef.current;
+    const slide = canSlide && prev != null && prev.stepKey !== stepKey;
+    let holding = true;
+    let last = "";
+    let stableFrames = 0;
+    const started = performance.now();
+    let frame = 0;
+    const tick = () => {
+      const r = measureTarget();
+      const sig = `${r.top},${r.left},${r.width},${r.height}`;
+      stableFrames = sig === last ? stableFrames + 1 : 0;
+      last = sig;
+      if (
+        stableFrames >= SETTLE_FRAMES ||
+        performance.now() - started > SETTLE_CAP_MS
+      ) {
+        holding = false;
+        place(slide);
+        return;
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    const stopFollowing = autoUpdate(
+      anchoredSpec ? ringTargetOf(anchoredSpec) : boundaryEl,
+      popoverEl,
+      () => {
+        if (!holding) place(false);
+      },
+    );
+    // autoUpdate watches the target and the card, not the boundary. A boundary that
+    // changes height only (a resized pane, with the window unchanged) can need the card
+    // on the other side of its target.
+    const boundaryObserver =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(() => {
+            if (!holding) place(false);
+          });
+    boundaryObserver?.observe(boundaryEl);
+    placeNowRef.current = () => {
+      if (!holding) place(false);
+    };
+    return () => {
+      cancelAnimationFrame(frame);
+      stopFollowing();
+      boundaryObserver?.disconnect();
+      placeNowRef.current = null;
+    };
+  }, [
+    boundaryEl,
+    popoverEl,
+    spec,
+    stepKey,
+    fwInset,
+    fwGap,
+    fwTopPadding,
+    canSlide,
+  ]);
+
+  // refresh() re-places the card at once. It doesn't restart the step-entry hold: an app
+  // calling it while the page scrolls would otherwise keep the card frozen until the scroll
+  // stops. During the hold it does nothing; the hold measures afresh when it ends.
+  useEffect(() => {
+    void refreshTick;
+    placeNowRef.current?.();
+  }, [refreshTick]);
+
+  // The slide ends on transitionend; this catches a slide that never ran.
+  useEffect(() => {
+    if (!sliding) return;
+    const t = window.setTimeout(
+      () => setSliding(false),
+      transitionTimeout(popoverEl, SLIDE_CLEAR_MS),
+    );
+    return () => window.clearTimeout(t);
+  }, [sliding, popoverEl]);
 
   // Fire onHighlightStarted once per step entry, after the popover has mounted
   // and (for anchored steps) floating-ui has computed its first position. Only
@@ -648,9 +931,21 @@ function PopoverContent({
   useEffect(() => {
     if (!isPrimary) return;
     if (!popoverEl) return;
-    if (anchored && !isPositioned) return;
+    if (floated && !isPositioned) return;
+    if (fullWidth && fullWidthPlacedFor !== stepKey) return;
     store.getSnapshot().fireHighlightStarted(activeIndex);
-  }, [isPrimary, popoverEl, anchored, isPositioned, seqId, activeIndex, store]);
+  }, [
+    isPrimary,
+    popoverEl,
+    floated,
+    isPositioned,
+    fullWidth,
+    fullWidthPlacedFor,
+    stepKey,
+    seqId,
+    activeIndex,
+    store,
+  ]);
 
   // Target watcher (anchored only).
   const onTargetRemoved = useCallback(() => {
@@ -725,12 +1020,13 @@ function PopoverContent({
 
   const disabled = new Set(opts.disableButtons ?? []);
   const animationsDisabled = opts.animate === false;
-  const draggable = (opts.draggable ?? true) && anchored;
+  const draggable = (opts.draggable ?? true) && floated;
 
   const popoverClass = clsx(
     "coachmarks-popover",
     draggable && "coachmarks-popover--draggable",
     isDragging && "coachmarks-popover--dragging",
+    sliding && "coachmarks-popover--sliding",
     (prefersReducedMotion || animationsDisabled) &&
       "coachmarks-popover--reduced-motion",
   );
@@ -757,33 +1053,83 @@ function PopoverContent({
   // otherwise the popover renders briefly at (0,0) before the transform updates,
   // producing a visible jump on every step entry. Using opacity (rather than
   // visibility/display) keeps the popover queryable by role for a11y tests.
-  const viewportArrow = anchored
-    ? null
-    : ((spec as ViewportPopover).popover.arrow ?? null);
-  const hideUntilPositioned = anchored && !isPositioned;
-  const inlineStyles: CSSProperties = anchored
+  const viewportArrow =
+    anchored || fullWidth
+      ? null
+      : ((spec as ViewportPopover).popover.arrow ?? null);
+  const hideUntilPositioned = floated && !isPositioned;
+  let inlineStyles: CSSProperties = floated
     ? {
         ...floatingStyles,
         ...(hideUntilPositioned ? { opacity: 0, pointerEvents: "none" } : null),
       }
-    : viewportPositionStyles(
-        (spec as ViewportPopover).popover.position,
-        (spec as ViewportPopover).popover.viewportOffset,
-      );
+    : anchored
+      ? {}
+      : viewportPositionStyles(
+          (spec as ViewportPopover).popover.position,
+          (spec as ViewportPopover).popover.viewportOffset,
+        );
   const widthOverride = spec.popover?.width;
   if (widthOverride != null) {
     inlineStyles.width = widthOverride;
     inlineStyles.maxWidth = widthOverride;
   }
+  // Full width beats `popover.width` and the theme's max width. Hidden until first placed;
+  // after that, a new step shows at the last position until it's placed.
+  let fullWidthArrow: { side: "top" | "bottom"; offset: number } | null = null;
+  if (fullWidth) {
+    const placed = fullWidthPlace?.result;
+    inlineStyles = {
+      position: "fixed",
+      top: placed?.y ?? 0,
+      left: placed?.x ?? 0,
+      width: fullWidthCardWidth ?? undefined,
+      maxWidth: fullWidthCardWidth ?? undefined,
+      ...(placed ? null : { opacity: 0, pointerEvents: "none" }),
+    };
+    // The arrow is on the card's top edge when it's below the target, its bottom edge when
+    // it's above or pinned. ViewportArrow offsets from the padding box's center; arrowX is
+    // from the card's left border edge. The padding box's width comes from the width this
+    // render applies, not from the DOM: after a boundary resize, the DOM still has the old
+    // width here, and the card's own resize then re-places it at the same spot, which
+    // doesn't render again. The borders (and any scrollbar) don't change with the width.
+    if (placed && placed.arrowX != null && popoverEl) {
+      const leftEdge = popoverEl.clientLeft;
+      const rightEdge =
+        popoverEl.offsetWidth - popoverEl.clientWidth - popoverEl.clientLeft;
+      const paddingBoxWidth =
+        fullWidthCardWidth != null
+          ? fullWidthCardWidth - leftEdge - rightEdge
+          : popoverEl.clientWidth;
+      fullWidthArrow = {
+        side: placed.side === "below" ? "top" : "bottom",
+        offset: placed.arrowX - (leftEdge + paddingBoxWidth / 2),
+      };
+    }
+  }
 
   return (
-    <FloatingPortal root={container}>
+    // FloatingPortal's preserveTabOrder sets tabindex="-1" on everything in the portal once
+    // focus leaves it. Under blockPage the rest of the page is inert, so Tab would then
+    // have nothing to reach and could never come back into the tour. The library doesn't
+    // use floating-ui's focus manager, which that option is for.
+    <FloatingPortal root={container} preserveTabOrder={!opts.blockPage}>
       <div
         ref={setFloating}
         style={inlineStyles}
-        // biome-ignore lint/a11y/useSemanticElements: <dialog> would introduce top-layer / ::backdrop / inert behavior that conflicts with FloatingPortal positioning; <div role="dialog" aria-modal="false"> gives the SR semantic without those side effects.
+        // biome-ignore lint/a11y/useSemanticElements: <dialog> would introduce top-layer / ::backdrop / inert behavior that conflicts with FloatingPortal positioning; <div role="dialog"> gives the SR semantic without those side effects.
         role="dialog"
-        aria-modal="false"
+        // A blocked page (`blockPage`) really is modal to the user, so say so, but only
+        // when the step shows this one popover: in a group step, a modal primary would put
+        // its still-usable companions out of reach. Otherwise the dialog is non-modal.
+        aria-modal={
+          isPrimary &&
+          opts.blockPage &&
+          shownPopovers === 1 &&
+          blockingEngines <= 1
+            ? "true"
+            : "false"
+        }
         {...(hasTitle
           ? { "aria-labelledby": titleId }
           : { "aria-label": ariaLabelOption })}
@@ -793,6 +1139,13 @@ function PopoverContent({
         data-testid="coachmarks-popover"
         data-coachmarks-popover-index={popoverIndex}
         onPointerDown={draggable ? onPointerDown : undefined}
+        onTransitionEnd={
+          sliding
+            ? (e) => {
+                if (e.target === e.currentTarget) setSliding(false);
+              }
+            : undefined
+        }
       >
         <div className="coachmarks-popover-content">
           {isPrimary && (opts.showAvatar ?? true) && (
@@ -832,18 +1185,53 @@ function PopoverContent({
           )}
           {isPrimary && (
             <div className="coachmarks-popover-buttons">
-              {opts.showProgress && kind === "tour" && (
-                <div
-                  className="coachmarks-popover-progress-text"
-                  data-testid="coachmarks-popover-progress-text"
-                >
-                  {renderProgressText(
-                    opts.progressText,
-                    activeIndex + 1,
-                    stepsLength,
-                  )}
-                </div>
-              )}
+              {opts.showProgress &&
+                kind === "tour" &&
+                opts.progressStyle === "dots" && (
+                  <>
+                    <div
+                      className="coachmarks-popover-progress-dots"
+                      aria-hidden="true"
+                      data-testid="coachmarks-popover-progress-dots"
+                    >
+                      {Array.from({ length: stepsLength }, (_, i) => (
+                        <span
+                          // biome-ignore lint/suspicious/noArrayIndexKey: one dot per step; the index is the identity.
+                          key={i}
+                          className={clsx(
+                            "coachmarks-popover-progress-dot",
+                            i === activeIndex &&
+                              "coachmarks-popover-progress-dot--current",
+                          )}
+                        />
+                      ))}
+                    </div>
+                    <span
+                      className="coachmarks-visually-hidden"
+                      data-testid="coachmarks-popover-progress-hidden-text"
+                    >
+                      {renderProgressText(
+                        opts.progressText,
+                        activeIndex + 1,
+                        stepsLength,
+                      )}
+                    </span>
+                  </>
+                )}
+              {opts.showProgress &&
+                kind === "tour" &&
+                opts.progressStyle !== "dots" && (
+                  <div
+                    className="coachmarks-popover-progress-text"
+                    data-testid="coachmarks-popover-progress-text"
+                  >
+                    {renderProgressText(
+                      opts.progressText,
+                      activeIndex + 1,
+                      stepsLength,
+                    )}
+                  </div>
+                )}
               <div className="coachmarks-popover-button-group">
                 {showPrev && (
                   <button
@@ -895,7 +1283,7 @@ function PopoverContent({
             {closeIcon}
           </button>
         )}
-        {anchored && (
+        {floated && (
           <FloatingArrow
             ref={arrowRef}
             context={context}
@@ -907,6 +1295,13 @@ function PopoverContent({
             height={opts.arrow?.height}
             tipRadius={opts.arrow?.tipRadius}
             d={opts.arrow?.path}
+          />
+        )}
+        {fullWidthArrow && (
+          <ViewportArrow
+            side={fullWidthArrow.side}
+            offset={fullWidthArrow.offset}
+            arrowOpts={opts.arrow}
           />
         )}
         {!anchored && viewportArrow && (

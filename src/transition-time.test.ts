@@ -1,0 +1,45 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { longestTransitionMs, transitionTimeout } from "./transition-time";
+
+function withTransition(duration: string, delay = "") {
+  const el = document.createElement("div");
+  el.style.transitionDuration = duration;
+  if (delay) el.style.transitionDelay = delay;
+  document.body.appendChild(el);
+  return el;
+}
+
+afterEach(() => {
+  document.body.innerHTML = "";
+});
+
+describe("longestTransitionMs", () => {
+  it("is 0 with no transition", () => {
+    expect(longestTransitionMs(document.createElement("div"))).toBe(0);
+  });
+
+  it("reads seconds and milliseconds, and takes the longest", () => {
+    expect(longestTransitionMs(withTransition("0.42s, 600ms, 0.1s"))).toBe(600);
+  });
+
+  it("adds each transition's delay, repeating a shorter delay list", () => {
+    // 0.2s + 1s, 0.5s + 0s, 0.1s + 1s (the delay list repeats).
+    expect(
+      longestTransitionMs(withTransition("0.2s, 0.5s, 0.1s", "1s, 0s")),
+    ).toBe(1200);
+  });
+});
+
+describe("transitionTimeout", () => {
+  it("is the minimum when the transition is shorter, or missing", () => {
+    // The library's defaults: the card's 0.28s slide, and the spotlight's 0.42s glide.
+    expect(transitionTimeout(withTransition("0.28s"), 1000)).toBe(1000);
+    expect(transitionTimeout(withTransition("0.42s"), 500)).toBe(500);
+    expect(transitionTimeout(document.createElement("div"), 500)).toBe(500);
+    expect(transitionTimeout(null, 500)).toBe(500);
+  });
+
+  it("is the longest transition plus 50ms when that's longer", () => {
+    expect(transitionTimeout(withTransition("2s"), 1000)).toBe(2050);
+  });
+});

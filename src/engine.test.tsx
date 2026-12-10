@@ -1505,3 +1505,167 @@ describe("createCoachmarksEngine", () => {
     expect(nextBtn()).toBeNull();
   });
 });
+
+describe("Previous on the first step (showPreviousOnFirstStep)", () => {
+  let engines: EngineHandle[] = [];
+  afterEach(() => {
+    for (const e of engines) {
+      try {
+        e.destroy();
+      } catch {}
+    }
+    engines = [];
+  });
+
+  const title = () =>
+    screen.queryByTestId("coachmarks-popover-title")?.textContent ?? null;
+  const prevBtn = () => screen.queryByTestId("coachmarks-popover-prev-btn");
+
+  async function driveTwoSteps(
+    options: Parameters<typeof createCoachmarksEngine>[0],
+  ) {
+    const engine = createCoachmarksEngine(options);
+    engines.push(engine);
+    await act(async () => {
+      engine.drive([
+        { element: makeAnchor(), popover: { title: "One" } },
+        {
+          element: makeAnchor({ left: 300, top: 100, width: 50, height: 30 }),
+          popover: { title: "Two" },
+        },
+      ]);
+    });
+    await flushReact();
+    return engine;
+  }
+
+  async function pressArrowLeft() {
+    await act(async () => {
+      fireEvent.keyDown(screen.getByTestId("coachmarks-popover"), {
+        key: "ArrowLeft",
+      });
+    });
+    await flushReact();
+  }
+
+  it("default: no Previous on the first step, and ArrowLeft there does nothing", async () => {
+    const onPreviousFromFirstStep = vi.fn();
+    const onDeselected = vi.fn();
+    await driveTwoSteps({ onPreviousFromFirstStep, onDeselected });
+    expect(prevBtn()).toBeNull();
+    await pressArrowLeft();
+    expect(title()).toBe("One");
+    expect(onPreviousFromFirstStep).not.toHaveBeenCalled();
+    expect(onDeselected).not.toHaveBeenCalled();
+  });
+
+  it("shows Previous on the first step; a click calls the callback once and the step doesn't change", async () => {
+    const onPreviousFromFirstStep = vi.fn();
+    const onDeselected = vi.fn();
+    const onDestroyed = vi.fn();
+    await driveTwoSteps({
+      showPreviousOnFirstStep: true,
+      onPreviousFromFirstStep,
+      onDeselected,
+      onDestroyed,
+    });
+    const prev = prevBtn();
+    expect(prev).not.toBeNull();
+    await act(async () => {
+      fireEvent.click(prev as HTMLElement);
+    });
+    await flushReact();
+    expect(onPreviousFromFirstStep).toHaveBeenCalledTimes(1);
+    expect(title()).toBe("One");
+    expect(onDeselected).not.toHaveBeenCalled();
+    expect(onDestroyed).not.toHaveBeenCalled();
+  });
+
+  it("ArrowLeft on the first step calls the callback once and the step doesn't change", async () => {
+    const onPreviousFromFirstStep = vi.fn();
+    await driveTwoSteps({
+      showPreviousOnFirstStep: true,
+      onPreviousFromFirstStep,
+    });
+    await pressArrowLeft();
+    expect(onPreviousFromFirstStep).toHaveBeenCalledTimes(1);
+    expect(title()).toBe("One");
+  });
+
+  it("ArrowLeft does not call the callback when keyboard control is off", async () => {
+    const onPreviousFromFirstStep = vi.fn();
+    await driveTwoSteps({
+      showPreviousOnFirstStep: true,
+      allowKeyboardControl: false,
+      onPreviousFromFirstStep,
+    });
+    await pressArrowLeft();
+    expect(onPreviousFromFirstStep).not.toHaveBeenCalled();
+  });
+
+  it("Previous on a later step still moves back and does not call the callback", async () => {
+    const onPreviousFromFirstStep = vi.fn();
+    const engine = await driveTwoSteps({
+      showPreviousOnFirstStep: true,
+      onPreviousFromFirstStep,
+    });
+    await act(async () => {
+      engine.moveNext();
+    });
+    await flushReact();
+    expect(title()).toBe("Two");
+    await act(async () => {
+      fireEvent.click(prevBtn() as HTMLElement);
+    });
+    await flushReact();
+    expect(title()).toBe("One");
+    await pressArrowLeft();
+    expect(onPreviousFromFirstStep).toHaveBeenCalledTimes(1);
+    expect(title()).toBe("One");
+  });
+
+  it("the imperative movePrevious() on the first step stays a no-op", async () => {
+    const onPreviousFromFirstStep = vi.fn();
+    const engine = await driveTwoSteps({
+      showPreviousOnFirstStep: true,
+      onPreviousFromFirstStep,
+    });
+    await act(async () => {
+      engine.movePrevious();
+    });
+    await flushReact();
+    expect(onPreviousFromFirstStep).not.toHaveBeenCalled();
+    expect(title()).toBe("One");
+  });
+
+  it("a one-off highlight() ignores the option: no Previous, and ArrowLeft does nothing", async () => {
+    const onPreviousFromFirstStep = vi.fn();
+    const engine = createCoachmarksEngine({
+      showPreviousOnFirstStep: true,
+      onPreviousFromFirstStep,
+    });
+    engines.push(engine);
+    await act(async () => {
+      engine.highlight({ element: makeAnchor(), popover: { title: "Hi" } });
+    });
+    await flushReact();
+    expect(prevBtn()).toBeNull();
+    await pressArrowLeft();
+    expect(onPreviousFromFirstStep).not.toHaveBeenCalled();
+    expect(title()).toBe("Hi");
+  });
+
+  it("an action-gated tour ignores the option: no Previous, and ArrowLeft does nothing", async () => {
+    const onPreviousFromFirstStep = vi.fn();
+    await driveTwoSteps({
+      actionGated: true,
+      showButtons: ["next", "previous", "close"],
+      showPreviousOnFirstStep: true,
+      onPreviousFromFirstStep,
+    });
+    expect(prevBtn()).toBeNull();
+    await pressArrowLeft();
+    expect(onPreviousFromFirstStep).not.toHaveBeenCalled();
+    expect(title()).toBe("One");
+  });
+});

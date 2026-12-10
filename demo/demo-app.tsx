@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 // base.css is auto-imported by the engine via src/index.ts side-effect import.
 import { AnchoredPopoverSection } from "./sections/anchored-popover";
 import { AvatarSection } from "./sections/avatar";
+import { DataGoatTourSection } from "./sections/datagoat-tour";
 import { DraggableSection } from "./sections/draggable";
 import { GatedTourSection } from "./sections/gated-tour";
 import { ImagePopoverSection } from "./sections/image-popover";
@@ -18,6 +19,7 @@ interface Section {
   id: string;
   label: string;
   Component: React.ComponentType;
+  theme?: ThemeName;
 }
 
 const SECTIONS: Section[] = [
@@ -64,6 +66,12 @@ const SECTIONS: Section[] = [
     label: "11. Gated tour",
     Component: GatedTourSection,
   },
+  {
+    id: "datagoat",
+    label: "12. DataGOAT tour",
+    Component: DataGoatTourSection,
+    theme: "datagoat",
+  },
 ];
 
 export function DemoApp() {
@@ -104,7 +112,10 @@ export function DemoApp() {
                 <button
                   type="button"
                   className={s.id === activeId ? "active" : undefined}
-                  onClick={() => setActiveId(s.id)}
+                  onClick={() => {
+                    setActiveId(s.id);
+                    if (s.theme) setTheme(s.theme);
+                  }}
                 >
                   {s.label}
                 </button>
@@ -119,6 +130,7 @@ export function DemoApp() {
             >
               <option value="hazbot">hazbot</option>
               <option value="codap">codap</option>
+              <option value="datagoat">datagoat</option>
             </select>
           </label>
         </aside>

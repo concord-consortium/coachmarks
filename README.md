@@ -161,13 +161,116 @@ export function useCoachmark(
 }
 ```
 
+## Full-width tours with a spotlight
+
+Several opt-in options together give a tour like DataGOAT's: a full-width card below or
+above each target, dot progress, a spotlight that dims the page, a blocked page behind
+the tour, and an app element standing on the spotlight. Each option is off by default and
+works on its own.
+
+```tsx
+import { createCoachmarksEngine } from "@concord-consortium/coachmarks";
+import "@concord-consortium/coachmarks/styles/datagoat";
+
+const engine = createCoachmarksEngine({
+  showProgress: true,
+  progressStyle: "dots",
+  progressText: "Step {{current}} of {{total}}", // read to screen readers
+  prevBtnText: "Back",
+  showPreviousOnFirstStep: true,
+  onPreviousFromFirstStep: () => {
+    engine.destroy();
+    showHelpCard();
+  },
+  layout: "full-width",
+  boundary: () => document.getElementById("main-content"),
+  spotlight: true,
+  blockPage: true,
+  perch: <Goat />,
+  onCancelRequested: () => engine.destroy(),
+});
+
+engine.drive([
+  { element: menuButton, popover: { title: "Menu", description: "…" } },
+  {
+    element: logButton,
+    // A pill-shaped control: round the highlight to match it.
+    ringRect: (r) => ({ top: r.top, left: r.left, width: r.width, height: r.height, radius: r.height / 2 }),
+    popover: { title: "Log a practice", description: "…" },
+  },
+  { popover: { position: "center", title: "Your stats", description: "…" } },
+]);
+```
+
+- **Dot progress** (`progressStyle: "dots"`): one dot per step, the current one
+  highlighted, instead of the "X of Y" text. The dots are hidden from assistive
+  technology; visually hidden `progressText` next to them keeps the step announced.
+- **Previous on the first step** (`showPreviousOnFirstStep`): Previous shows on step 1.
+  There, Previous (and ArrowLeft) calls `onPreviousFromFirstStep` and nothing else; the
+  app decides what to do. Action-gated tours ignore it.
+- **Full-width card** (`layout: "full-width"`, `boundary`, `fullWidth`): the primary
+  popover spans the boundary element minus `inset` on each side. It goes below its target
+  (`gap` away) when it fits, otherwise above it, but never higher than the boundary's top
+  plus `topPadding`; a target too tall to fit alongside the card pins the card there. A
+  step with no target is centered in the boundary with no arrow. The card follows
+  scrolling and resizing, but stays inside the boundary when its target scrolls out of
+  it, so its buttons stay usable. It slides from step to step once the next target has scrolled
+  into view. Dragging is off. If `boundary` is missing or returns null, the tour uses the
+  default layout and warns once. Companion popovers keep the default layout. If the
+  boundary contains a sticky heading, set `topPadding` to keep the card below it.
+- **Spotlight** (`spotlight`): the primary popover's outline ring becomes a spotlight,
+  `padding` px outside the target with a `radius` px corner, dimming the whole window
+  around it. It glides between steps. It's drawn even with `showOutlineRing: false`. A
+  step with no target has no spotlight and no dim.
+- **`ringRect`** (per step): receives the measured highlight (the spotlight's padded
+  rect, or the plain ring's outset rect) and returns the rect and optional `radius` to
+  draw. The full-width card keeps clear of it.
+- **Blocking the page** (`blockPage`): from the first step until `destroy()`, every
+  child of `<body>` except the library's container is `inert`, including elements added
+  later; elements that were already inert are left alone. Close, Escape and a lost anchor
+  only call `onCancelRequested`, so the page stays blocked until you call `destroy()`.
+  Done destroys the engine, so it unblocks. While blocked, a step that shows a single
+  popover has `aria-modal="true"` (a group step keeps `"false"`, so its companions stay
+  reachable, and so do two blocking engines open at once), and focus is kept inside
+  the tour: when a step starts and focus isn't already in it, it moves into the
+  popover, so `initialFocus: "none"` acts like `"popover"`, and `"first-button"` falls
+  back to the popover when no button is usable; and when a companion popover that has
+  focus is removed, focus moves to the primary popover. Two engines that both block the
+  page share one block, which ends when the last of them is destroyed; destroying one
+  that has focus moves focus to the other's popover, since the page is still blocked.
+  Tab past the last button leaves for the browser's toolbar, as with a native modal
+  dialog, and comes back to the tour's first button. Leave it off for action-gated
+  tours, whose steps need the page.
+- **Your own scrolling** (`scrollToTarget`): the library scrolls each step's target into
+  view with `scrollIntoView({ block: "nearest" })`. Pass `scrollToTarget(el, { smooth,
+  getPopover })` to do it yourself instead, for example to put the target a third of the
+  way down a scrolling column. It's called once per anchored step entry, for the primary
+  popover's target. In a group step, companion popovers are **not** scrolled into view
+  when this is set; without it, each popover's target is. `smooth` is
+  false when `smoothScroll` is false or the user prefers reduced motion. `getPopover()`
+  returns the primary popover element (null on the first step until it mounts; read it a
+  frame later), so you can allow for the card's height. The full-width card waits for the
+  target to stop moving, up to 1 second, before it is placed, so finish the scroll within
+  that time.
+- **Perch** (`perch`, with `spotlight`): your element stands on the spotlight's top edge,
+  centered along its straight part, and moves with it. It is drawn over the card where
+  they overlap, and is `inert` and `aria-hidden`: nothing in it can take focus, clicks or
+  keyboard input. `--coachmarks-perch-width`
+  holds the width of the straight part (px), so your element can move along it. The perch
+  renders in the library's own React root, so its content can't use your app's React
+  context (providers, themes, stores); pass it everything it needs as props.
+
 ## Theming
 
 Choose exactly one theme by importing its stylesheet:
 
 ```ts
-import "@concord-consortium/coachmarks/styles/hazbot"; // or .../styles/codap
+import "@concord-consortium/coachmarks/styles/hazbot"; // or .../styles/codap, .../styles/datagoat
 ```
+
+Each theme is also exported with a `.css` suffix (e.g. `.../styles/datagoat.css`). Use that
+form if your TypeScript config sets `noUncheckedSideEffectImports`: your bundler's `*.css`
+type declaration (e.g. Vite's) then covers the import.
 
 Themes set CSS custom properties on `:root`. Override them in your own stylesheet to
 customize colors:
@@ -185,7 +288,40 @@ Other useful variables:
 
 - `--coachmarks-z-index` (default `10001`) — host apps with their own stacking
   contexts can override at `:root`, `html`, or `body`. (The library portals popovers
-  under `document.body`, so deeper-ancestor overrides don't apply.)
+  under `document.body`, so deeper-ancestor overrides don't apply.) The outline ring and
+  spotlight sit one below it; the perch sits one above it.
+- `--coachmarks-spotlight-dim` (default `rgba(0, 0, 0, 0.35)`) — the dim outside the
+  spotlight.
+- `--coachmarks-spotlight-duration` / `--coachmarks-spotlight-easing` (default `0.42s` /
+  `cubic-bezier(0.4, 0, 0.2, 1)`) — the spotlight's (and perch's) glide between steps.
+- `--coachmarks-card-slide-duration` / `--coachmarks-card-slide-easing` (default `0.28s`
+  / `cubic-bezier(0.4, 0, 0.2, 1)`) — the full-width card's slide between steps.
+
+Durations longer than the defaults are fine: the glide and the slide run to the end. None
+of the motion runs under `prefers-reduced-motion: reduce` or `animate: false`.
+
+### DataGOAT theme
+
+`styles/datagoat` matches the DataGOAT prototype's tour card: a dark card with a brand-red
+left edge, an uppercase condensed title, an outlined Back button and a red Next / Done
+button, red dot progress, and a red spotlight. It bundles no fonts. Point its font
+variables at the fonts your app already loads:
+
+```css
+:root {
+  --coachmarks-font-body: Barlow, sans-serif; /* default: inherit */
+  --coachmarks-font-display: "Barlow Condensed", sans-serif; /* default: inherit */
+}
+```
+
+It also sets, and you can override: `--coachmarks-popover-bg`, `--coachmarks-popover-border`,
+`--coachmarks-popover-text`, `--coachmarks-popover-subtext`, `--coachmarks-accent`,
+`--coachmarks-accent-text`, `--coachmarks-focus-color`, `--coachmarks-ring-color`,
+`--coachmarks-ring-width` and `--coachmarks-spotlight-dim`.
+
+The arrow's size and the close icon are options, not CSS. Matching the prototype:
+`arrow: { width: 20, height: 10, strokeWidth: 1.5 }`, `popoverOffset: 14`, and a stroked ✕
+passed as `closeIcon` (with `className="coachmarks-popover-close-icon"`).
 
 ## Localization
 
@@ -211,10 +347,18 @@ Returns an `EngineHandle`. All options are optional.
 - `showButtons?: ("next" | "previous" | "close")[]` — which buttons render. Default all three.
 - `disableButtons?: ("next" | "previous")[]` — which rendered buttons appear disabled.
 - `showProgress?: boolean` — show the "X of Y" indicator (in tour kind only).
+- `progressStyle?: "text" | "dots"` — how `showProgress` shows progress. Default `"text"`. See [Full-width tours with a spotlight](#full-width-tours-with-a-spotlight).
+- `showPreviousOnFirstStep?: boolean` — show Previous on step 1, where it calls `onPreviousFromFirstStep`. Default `false`.
+- `layout?: "floating" | "full-width"` — how the primary popover is placed. Default `"floating"`.
+- `boundary?: () => HTMLElement | null` — the element `layout: "full-width"` measures against. Read on each step.
+- `fullWidth?: { inset?, gap?, topPadding? }` — full-width spacing in px. Default `{ inset: 12, gap: 14, topPadding: 10 }`.
+- `spotlight?: boolean | { padding?, radius? }` — turn the primary ring into a spotlight that dims the page. Default `false`; `true` is `{ padding: 6, radius: 10 }`.
+- `blockPage?: boolean` — make the page outside the tour `inert` until `destroy()`, and keep focus inside the tour. Default `false`.
 - `allowKeyboardControl?: boolean` — Arrow/Escape keyboard navigation. Default `true`. Keys pressed with Alt, Ctrl, Meta or Shift are left to the browser and the focused widget (e.g. browser Back, or word-wise caret moves).
 - `allowClose?: boolean` — allow close via button or Escape. Default `true`.
 - `animate?: boolean` — `false` disables popover animations.
 - `smoothScroll?: boolean` — smooth `scrollIntoView`. Default `true`. Forced to `auto` under `prefers-reduced-motion: reduce`.
+- `scrollToTarget?: (el, { smooth, getPopover }) => void` — replace the step-entry scroll with your own. Called for the primary popover's target only; companion popovers in a group step aren't scrolled when it's set. See [Full-width tours with a spotlight](#full-width-tours-with-a-spotlight).
 - `popoverOffset?: number` — distance (px) between anchor and popover. Default `10`.
 - `draggable?: boolean` — allow pointer drag on anchored popovers. Default `true`. A draggable popover sets `touch-action: none`, so a pan or pinch-zoom that starts on it drags the popover instead.
 
@@ -223,6 +367,7 @@ Returns an `EngineHandle`. All options are optional.
 - `closeIcon?: React.ReactNode` — overrides the bundled close icon. The default icon ships with `className="coachmarks-popover-close-icon"` so theme stylesheets can target it (e.g., the `codap` theme styles its hover color through this class). When you pass a custom node, apply the same className yourself if you want theme hover/color rules to apply: `closeIcon: <CloseTileIcon className="coachmarks-popover-close-icon" />`.
 - `arrow?: { path?, width?, height?, tipRadius?, strokeWidth? }` — passes through to floating-ui's `FloatingArrow`.
 - `titleHeadingLevel?: 1 | 2 | 3 | 4 | 5 | 6` — title element. Default `2`.
+- `perch?: React.ReactNode` — an element on the spotlight's top edge (needs `spotlight`). Renders in the library's own React root, so it can't use your app's React context.
 
 #### Accessibility
 
@@ -240,12 +385,19 @@ Returns an `EngineHandle`. All options are optional.
 - `onDestroyed?: () => void` — fires on every teardown path.
 - `onCancelRequested?: () => void` — fires when the user clicks Close, presses Escape, or the primary anchor is hidden mid-step.
 - `onPopoverDismissed?: (popoverIndex, step) => void` — fires per individual popover close under `"individual"` mode. Does not fire under `"group"` mode or for involuntary hides.
+- `onPreviousFromFirstStep?: () => void` — fires when Previous (or ArrowLeft) is pressed on step 1 under `showPreviousOnFirstStep`. The tour doesn't move.
+
+Under `layout: "full-width"`, `onHighlightStarted` fires once the card has been placed for
+the step, after any scroll into view.
 
 ### `EngineStep` discriminated union
 
 ```ts
 type EngineStep = PopoverSpec | PopoverGroup;
 ```
+
+An anchored step (`element` or `target`) may set `ringRect?: (rect: DOMRect) => { top, left, width, height, radius? }`
+to adjust the highlighted rectangle; see [Full-width tours with a spotlight](#full-width-tours-with-a-spotlight).
 
 `PopoverSpec` is one popover (`AnchoredPopover` or `ViewportPopover`). `PopoverGroup`
 is `{ popovers: [PopoverSpec, ...], dismissBehavior?: "individual" | "group" }`.
@@ -267,8 +419,12 @@ interface EngineHandle {
 
 `moveNext` on the last step of a `drive()` sequence fires `onDestroyed` and tears the
 engine down — same path as the "Done" button. `refresh()` re-runs floating-ui positioning
-for every popover in the active step. `dismissPopover(idx)` is the imperative equivalent
-of clicking a popover's close button under `"individual"` mode.
+for every popover in the active step, and re-measures the outline rings and spotlight.
+Under `layout: "full-width"`, floating-ui doesn't place the card: `refresh()` re-places it
+at once instead. While a new step's card waits for its target to stop moving,
+`refresh()` doesn't move it; the card is measured afresh when the wait ends.
+`dismissPopover(idx)` is the imperative equivalent of clicking a popover's close button
+under `"individual"` mode.
 
 On a bare `PopoverSpec` step (not a `PopoverGroup`), `dismissPopover(0)` cancels the
 step (calls `onCancelRequested`) but does **not** fire `onPopoverDismissed` — bare steps

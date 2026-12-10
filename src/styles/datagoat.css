@@ -1,0 +1,181 @@
+@charset "UTF-8";
+/* DataGOAT theme. Ported from the tour card in the DataGOAT prototype
+ * (concord-consortium/demos, branch datagoat, commit 28fbef7, index.html: .coach-tour-card,
+ * .ct-*, .coach-tour-spot).
+ *
+ * No fonts are bundled. The host app sets --coachmarks-font-body (prototype: Barlow) and
+ * --coachmarks-font-display (prototype: Barlow Condensed); both default to `inherit`. */
+/* Contrast (WCAG 2.1 AA): */
+/*   Title #E8EDF5 on card #141A22 — 14.9:1 (pass AAA) */
+/*   Body #9BAFC4 on card #141A22 — 7.8:1 (pass AAA) */
+/*   Button text #FFFFFF on #D11E32 — 5.3:1 (pass AA) */
+/*   Border / close / inactive dot #8A5C64 on card #141A22 — 3.16:1 (pass UI ≥3:1) */
+/*   Focus ring #4D9FFF on #141A22 — 6.4:1 (pass UI ≥3:1) */
+
+:root {
+  --coachmarks-popover-bg: #141a22;
+  --coachmarks-popover-border: #8a5c64;
+  --coachmarks-popover-text: #e8edf5;
+  --coachmarks-popover-subtext: #9bafc4;
+  /* Brand red: the card's left edge, Next / Done, the current dot and the spotlight. */
+  --coachmarks-accent: #d11e32;
+  --coachmarks-accent-text: #ffffff;
+  --coachmarks-focus-color: #4d9fff;
+  /* Spotlight (spotlight option): a 2px brand-red outline and a 35% near-black dim. */
+  --coachmarks-ring-color: #d11e32;
+  --coachmarks-ring-width: 2px;
+  --coachmarks-spotlight-dim: rgba(5, 7, 10, 0.35);
+}
+
+/* Card (.coach-tour-card). The 4px left edge is the brand red. */
+.coachmarks-popover {
+  font-family: var(--coachmarks-font-body, inherit);
+  width: 320px;
+  background-color: var(--coachmarks-popover-bg);
+  color: var(--coachmarks-popover-text);
+  border: 1.5px solid var(--coachmarks-popover-border);
+  border-left: 4px solid var(--coachmarks-accent);
+  border-radius: 12px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+}
+
+.coachmarks-popover-content {
+  padding: 14px 18px;
+}
+
+/* Title (.ct-title): uppercase condensed. The 40px right margin clears the close button. */
+.coachmarks-popover-title {
+  font-family: var(--coachmarks-font-display, inherit);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--coachmarks-popover-text);
+  margin: 0 40px 6px 0;
+  padding-right: 0;
+}
+
+/* Body (.ct-body). */
+.coachmarks-popover-description {
+  font-family: var(--coachmarks-font-body, inherit);
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--coachmarks-popover-subtext);
+  margin: 0;
+}
+
+/* With no title, the description is first and clears the close button instead. The
+   primary popover's avatar span comes first even when hidden, so match after it too. */
+.coachmarks-popover-avatar + .coachmarks-popover-description,
+.coachmarks-popover-description:first-child {
+  padding-right: 40px;
+}
+
+/* Footer (.ct-foot): progress on the left, buttons on the right. */
+.coachmarks-popover-buttons {
+  margin-top: 14px;
+  gap: 10px;
+  justify-content: space-between;
+}
+
+/* Actions (.ct-actions). */
+.coachmarks-popover-button-group {
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+/* Dots (.ct-dots): 7px, 6px apart. Current = brand red, others = the border color. */
+.coachmarks-popover-progress-dots {
+  gap: 6px;
+}
+
+.coachmarks-popover-progress-dot {
+  width: 7px;
+  height: 7px;
+  background-color: var(--coachmarks-popover-border);
+}
+
+.coachmarks-popover-progress-dot--current {
+  background-color: var(--coachmarks-accent);
+}
+
+/* Text progress ("2 of 5"), for a tour that keeps progressStyle "text". */
+.coachmarks-popover-progress-text {
+  font-family: var(--coachmarks-font-body, inherit);
+  font-size: 14px;
+  color: var(--coachmarks-popover-subtext);
+}
+
+/* Buttons share the styleguide's uppercase condensed label. */
+.coachmarks-popover-prev-btn,
+.coachmarks-popover-next-btn {
+  font-family: var(--coachmarks-font-display, inherit);
+  font-size: 16px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  line-height: normal;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+/* Previous (.ct-back): outlined. */
+.coachmarks-popover-prev-btn {
+  font-weight: 600;
+  background: transparent;
+  border: 1.5px solid var(--coachmarks-popover-border);
+  color: var(--coachmarks-popover-text);
+  padding: 9px 16px;
+  transition: border-color 0.15s, background-color 0.15s, transform 0.1s;
+}
+
+.coachmarks-popover-prev-btn:hover:not(:disabled) {
+  border-color: var(--coachmarks-accent);
+  background-color: rgba(209, 30, 50, 0.12);
+}
+
+/* Next / Done (.ct-next): filled brand red. */
+.coachmarks-popover-next-btn {
+  font-weight: 700;
+  background: var(--coachmarks-accent);
+  border: none;
+  color: var(--coachmarks-accent-text);
+  padding: 10px 18px;
+  transition: filter 0.15s, transform 0.1s;
+}
+
+.coachmarks-popover-next-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.coachmarks-popover-prev-btn:active:not(:disabled),
+.coachmarks-popover-next-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* Close (.ct-x): a 44×44 hit area with a 24px glyph in the border color. */
+.coachmarks-popover-close-btn {
+  top: 4px;
+  right: 4px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--coachmarks-popover-border);
+  transition: background-color 0.15s, color 0.15s, transform 0.05s;
+}
+
+.coachmarks-popover-close-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.coachmarks-popover-close-btn:hover {
+  background-color: rgba(209, 30, 50, 0.18);
+  color: var(--coachmarks-popover-text);
+}
+
+.coachmarks-popover-close-btn:active {
+  transform: scale(0.9);
+}
+
+/* Focus: base.css draws the outline in --coachmarks-focus-color (set above). */

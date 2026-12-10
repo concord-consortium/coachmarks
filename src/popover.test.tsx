@@ -379,6 +379,173 @@ describe("Popover", () => {
     expect(scrollTargetIntoView).toHaveBeenCalledTimes(2);
   });
 
+  it("scrollToTarget replaces the default scroll, once per step entry", () => {
+    const anchor1 = makeAnchorEl();
+    const anchor2 = makeAnchorEl({
+      left: 300,
+      top: 100,
+      width: 50,
+      height: 30,
+    });
+    const container = makeContainer();
+    const scrollToTarget = vi.fn();
+    const step1: PopoverSpec = { element: anchor1, popover: { title: "A" } };
+    const step2: PopoverSpec = { element: anchor2, popover: { title: "B" } };
+    const { store } = makeStore(step1, { scrollToTarget });
+    render(<Popover store={store} popoverIndex={0} container={container} />);
+    expect(scrollToTarget).toHaveBeenCalledTimes(1);
+    expect(scrollToTarget.mock.calls[0][0]).toBe(anchor1);
+    expect(scrollToTarget.mock.calls[0][1].smooth).toBe(true);
+    expect(scrollTargetIntoView).not.toHaveBeenCalled();
+    // refresh() doesn't scroll again.
+    act(() => {
+      store.setState((s) => ({ ...s, refreshTick: s.refreshTick + 1 }));
+    });
+    expect(scrollToTarget).toHaveBeenCalledTimes(1);
+    // A new step does.
+    act(() => {
+      store.setState((s) => ({
+        ...s,
+        steps: [step2],
+        currentStep: step2,
+        currentPopovers: [step2],
+        seqId: s.seqId + 1,
+      }));
+    });
+    expect(scrollToTarget).toHaveBeenCalledTimes(2);
+    expect(scrollToTarget.mock.calls[1][0]).toBe(anchor2);
+    expect(scrollTargetIntoView).not.toHaveBeenCalled();
+  });
+
+  it("scrollToTarget isn't called again when the reduced-motion setting changes during a step", () => {
+    let reduced = false;
+    let notify: ((e: MediaQueryListEvent) => void) | null = null;
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({
+          matches: query.includes("reduce") ? reduced : false,
+          media: query,
+          addEventListener: (
+            _: string,
+            cb: (e: MediaQueryListEvent) => void,
+          ) => {
+            if (query.includes("reduce")) notify = cb;
+          },
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList,
+    );
+    const anchor1 = makeAnchorEl();
+    const anchor2 = makeAnchorEl({
+      left: 300,
+      top: 100,
+      width: 50,
+      height: 30,
+    });
+    const container = makeContainer();
+    const scrollToTarget = vi.fn();
+    const step1: PopoverSpec = { element: anchor1, popover: { title: "A" } };
+    const step2: PopoverSpec = { element: anchor2, popover: { title: "B" } };
+    const { store } = makeStore(step1, { scrollToTarget });
+    render(<Popover store={store} popoverIndex={0} container={container} />);
+    expect(scrollToTarget).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      reduced = true;
+      notify?.({ matches: true } as MediaQueryListEvent);
+    });
+    expect(scrollToTarget).toHaveBeenCalledTimes(1);
+
+    // The next step uses the new setting.
+    act(() => {
+      store.setState((s) => ({
+        ...s,
+        steps: [step2],
+        currentStep: step2,
+        currentPopovers: [step2],
+        seqId: s.seqId + 1,
+      }));
+    });
+    expect(scrollToTarget).toHaveBeenCalledTimes(2);
+    expect(scrollToTarget.mock.calls[1][1].smooth).toBe(false);
+  });
+
+  it("scrollToTarget in a group step: called once, for the primary; the companion isn't scrolled", async () => {
+    const primaryAnchor = makeAnchorEl();
+    const companionAnchor = makeAnchorEl({
+      left: 300,
+      top: 300,
+      width: 40,
+      height: 20,
+    });
+    const scrollToTarget = vi.fn();
+    const engine = createCoachmarksEngine({ scrollToTarget });
+    await act(async () => {
+      engine.highlight({
+        popovers: [
+          { element: primaryAnchor, popover: { title: "Primary" } },
+          { element: companionAnchor, popover: { title: "Companion" } },
+        ],
+      });
+    });
+    await flushReact();
+    expect(scrollToTarget).toHaveBeenCalledTimes(1);
+    expect(scrollToTarget.mock.calls[0][0]).toBe(primaryAnchor);
+    const primary = screen
+      .getAllByTestId("coachmarks-popover")
+      .find((p) => p.getAttribute("data-coachmarks-popover-index") === "0");
+    expect(scrollToTarget.mock.calls[0][1].getPopover()).toBe(primary);
+    // The companion isn't scrolled by the library either.
+    expect(scrollTargetIntoView).not.toHaveBeenCalled();
+    engine.destroy();
+  });
+
+  it("without scrollToTarget, a group step still scrolls every popover's target", async () => {
+    const primaryAnchor = makeAnchorEl();
+    const companionAnchor = makeAnchorEl({
+      left: 300,
+      top: 300,
+      width: 40,
+      height: 20,
+    });
+    const engine = createCoachmarksEngine({});
+    await act(async () => {
+      engine.highlight({
+        popovers: [
+          { element: primaryAnchor, popover: { title: "Primary" } },
+          { element: companionAnchor, popover: { title: "Companion" } },
+        ],
+      });
+    });
+    await flushReact();
+    const scrolled = vi
+      .mocked(scrollTargetIntoView)
+      .mock.calls.map((c) => c[0]);
+    expect(scrolled).toContain(primaryAnchor);
+    expect(scrolled).toContain(companionAnchor);
+    engine.destroy();
+  });
+
+  it("scrollToTarget gets smooth: false when smoothScroll is false", () => {
+    const anchor = makeAnchorEl();
+    const container = makeContainer();
+    const scrollToTarget = vi.fn();
+    const step: PopoverSpec = { element: anchor, popover: { title: "T" } };
+    const { store } = makeStore(step, { scrollToTarget, smoothScroll: false });
+    render(<Popover store={store} popoverIndex={0} container={container} />);
+    expect(scrollToTarget.mock.calls[0][1].smooth).toBe(false);
+  });
+
+  it("scrollToTarget's getPopover returns the popover once it has mounted", () => {
+    const anchor = makeAnchorEl();
+    const container = makeContainer();
+    const scrollToTarget = vi.fn();
+    const step: PopoverSpec = { element: anchor, popover: { title: "T" } };
+    const { store } = makeStore(step, { scrollToTarget });
+    render(<Popover store={store} popoverIndex={0} container={container} />);
+    const { getPopover } = scrollToTarget.mock.calls[0][1];
+    expect(getPopover()).toBe(screen.getByTestId("coachmarks-popover"));
+  });
+
   it("viewport-positioned popover has no anchor, renders with fixed positioning", () => {
     const container = makeContainer();
     const step: PopoverSpec = {
@@ -1695,5 +1862,93 @@ describe("Popover live region", () => {
       vi.advanceTimersByTime(100);
     });
     expect(liveRegion()?.textContent).toBe("Done! First");
+  });
+});
+
+describe("Popover dot progress (progressStyle)", () => {
+  function renderOnStep(
+    options: EngineOptions,
+    {
+      stepCount = 7,
+      activeIndex = 1,
+      kind = "tour" as "tour" | "highlight",
+    } = {},
+  ) {
+    const anchor = makeAnchorEl();
+    const container = makeContainer();
+    const step: PopoverSpec = { element: anchor, popover: { title: "T" } };
+    const { store } = makeStore(step, options);
+    store.setState((s) => ({
+      ...s,
+      kind,
+      steps: Array.from({ length: stepCount }, () => step),
+      activeIndex,
+    }));
+    render(<Popover store={store} popoverIndex={0} container={container} />);
+    return { container };
+  }
+
+  it("the default style still renders the progress text and no dots", () => {
+    renderOnStep({ showProgress: true }, { stepCount: 3 });
+    const text = screen.getByTestId("coachmarks-popover-progress-text");
+    expect(text.textContent).toBe("2 of 3");
+    expect(text.className).toBe("coachmarks-popover-progress-text");
+    expect(screen.queryByTestId("coachmarks-popover-progress-dots")).toBeNull();
+    expect(
+      screen.queryByTestId("coachmarks-popover-progress-hidden-text"),
+    ).toBeNull();
+  });
+
+  it('"dots" renders one dot per step and marks only the current one', () => {
+    renderOnStep({ showProgress: true, progressStyle: "dots" });
+    const row = screen.getByTestId("coachmarks-popover-progress-dots");
+    const dots = row.querySelectorAll(".coachmarks-popover-progress-dot");
+    expect(dots).toHaveLength(7);
+    const current = row.querySelectorAll(
+      ".coachmarks-popover-progress-dot--current",
+    );
+    expect(current).toHaveLength(1);
+    expect(current[0]).toBe(dots[1]);
+    expect(screen.queryByTestId("coachmarks-popover-progress-text")).toBeNull();
+  });
+
+  it("the dots row is hidden from assistive technology and holds nothing focusable", () => {
+    renderOnStep({ showProgress: true, progressStyle: "dots" });
+    const row = screen.getByTestId("coachmarks-popover-progress-dots");
+    expect(row.getAttribute("aria-hidden")).toBe("true");
+    expect(row.querySelector("button, a, [tabindex]")).toBeNull();
+  });
+
+  it("keeps the step announced in visually hidden text built from progressText", () => {
+    renderOnStep({
+      showProgress: true,
+      progressStyle: "dots",
+      progressText: "Step {{current}} of {{total}}",
+    });
+    const hidden = screen.getByTestId(
+      "coachmarks-popover-progress-hidden-text",
+    );
+    expect(hidden.textContent).toBe("Step 2 of 7");
+    expect(hidden.classList.contains("coachmarks-visually-hidden")).toBe(true);
+    expect(hidden.closest("[aria-hidden]")).toBeNull();
+  });
+
+  it("renders no progress without showProgress", () => {
+    renderOnStep({ progressStyle: "dots" });
+    expect(screen.queryByTestId("coachmarks-popover-progress-dots")).toBeNull();
+    expect(
+      screen.queryByTestId("coachmarks-popover-progress-hidden-text"),
+    ).toBeNull();
+  });
+
+  it("renders no progress in a one-off highlight()", () => {
+    renderOnStep(
+      { showProgress: true, progressStyle: "dots" },
+      { stepCount: 1, activeIndex: 0, kind: "highlight" },
+    );
+    expect(screen.queryByTestId("coachmarks-popover-progress-dots")).toBeNull();
+    expect(
+      screen.queryByTestId("coachmarks-popover-progress-hidden-text"),
+    ).toBeNull();
   });
 });

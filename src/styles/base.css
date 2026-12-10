@@ -44,6 +44,18 @@
   touch-action: none;
 }
 
+/* layout: "full-width" — the card slides from one step's position to the next. The class is
+ * set only for that move (never under reduced motion or animate: false). It comes before
+ * the escape hatches below, so turning on reduced motion during a slide stops it. */
+.coachmarks-popover.coachmarks-popover--sliding {
+  transition-property: top, left;
+  transition-duration: var(--coachmarks-card-slide-duration, 0.28s);
+  transition-timing-function: var(
+    --coachmarks-card-slide-easing,
+    cubic-bezier(0.4, 0, 0.2, 1)
+  );
+}
+
 /* Selectors below stack two classes so theme stylesheets that set `transition`
  * on `.coachmarks-popover` (same specificity, loaded later) can't override the
  * reduced-motion / dragging escape hatches by source order. */
@@ -56,6 +68,7 @@
 .coachmarks-popover.coachmarks-popover--reduced-motion {
   transition: none;
 }
+
 .coachmarks-popover-description {
   margin: 0;
   line-height: 1.5;
@@ -76,6 +89,33 @@
 }
 .coachmarks-popover-progress-text {
   white-space: nowrap;
+}
+
+/* progressStyle: "dots" — one dot per step, shown only when the app sets that style. A
+ * long tour wraps to more rows instead of pushing the buttons out of the popover. The
+ * neutral default draws the dots in the popover's text color (faded except for the
+ * current step), so they're visible when the theme doesn't style them; a theme can set
+ * its own size and colors. */
+.coachmarks-popover-progress-dots {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: 6px;
+  align-content: center;
+}
+
+.coachmarks-popover-progress-dot {
+  display: block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: color-mix(in srgb, currentColor 35%, transparent);
+}
+
+.coachmarks-popover-progress-dot--current {
+  background-color: currentColor;
 }
 
 .coachmarks-visually-hidden {
@@ -171,4 +211,65 @@
   border-radius: 4px;
   z-index: var(--coachmarks-ring-z-index);
   box-sizing: border-box;
+}
+
+/* spotlight — the primary popover's ring dims the whole window outside it. */
+.coachmarks-outline-ring--spotlight {
+  box-shadow: 0 0 0 9999px var(--coachmarks-spotlight-dim, rgba(0, 0, 0, 0.35));
+}
+
+/* Between steps the spotlight glides to its next target. The class is set only for that
+ * move, so following a scroll or resize within a step is immediate. */
+.coachmarks-outline-ring--spotlight.coachmarks-outline-ring--moving {
+  transition-property: top, left, width, height, border-radius;
+  transition-duration: var(--coachmarks-spotlight-duration, 0.42s);
+  transition-timing-function: var(
+    --coachmarks-spotlight-easing,
+    cubic-bezier(0.4, 0, 0.2, 1)
+  );
+}
+
+.coachmarks-outline-ring--spotlight.coachmarks-outline-ring--reduced-motion {
+  transition: none;
+}
+
+/* perch — a zero-height strip on the spotlight's top edge, between its rounded corners.
+ * Its content (e.g. a mascot) is centered and stands on the edge. It is drawn over the
+ * popover, as in the prototype, but never takes clicks, so the popover's buttons under it
+ * stay usable. The host app can read --coachmarks-perch-width (px) to move its element
+ * along the edge. */
+.coachmarks-spotlight-perch {
+  position: fixed;
+  z-index: calc(var(--coachmarks-z-index) + 1);
+  height: 0;
+  overflow: visible;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+.coachmarks-spotlight-perch * {
+  pointer-events: none;
+}
+
+/* The content keeps its own size. On a target narrower than it, it overflows evenly on
+ * both sides instead of shrinking: a shrunken SVG would scale its drawing down and lift it
+ * off the line. */
+.coachmarks-spotlight-perch > * {
+  flex: none;
+}
+
+/* It glides with the spotlight between steps, on the same timing. */
+.coachmarks-spotlight-perch.coachmarks-outline-ring--moving {
+  transition-property: top, left, width;
+  transition-duration: var(--coachmarks-spotlight-duration, 0.42s);
+  transition-timing-function: var(
+    --coachmarks-spotlight-easing,
+    cubic-bezier(0.4, 0, 0.2, 1)
+  );
+}
+
+.coachmarks-spotlight-perch.coachmarks-outline-ring--reduced-motion {
+  transition: none;
 }

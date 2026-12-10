@@ -6,6 +6,7 @@ import {
   popoversOf,
 } from "./engine-state";
 import { isLaidOut } from "./is-laid-out";
+import { blockPage, blockingContainers } from "./page-block";
 import { Root } from "./root";
 import { createStore } from "./store";
 import type {
@@ -60,6 +61,7 @@ export function createCoachmarksEngine(
     onDestroyed,
     onCancelRequested,
     onPopoverDismissed,
+    onPreviousFromFirstStep,
     ...rawOptions
   } = args;
 
@@ -88,6 +90,7 @@ export function createCoachmarksEngine(
       onDestroyed,
       onCancelRequested,
       onPopoverDismissed,
+      onPreviousFromFirstStep,
     },
     refreshTick: 0,
     preFocusAnchor: null,
@@ -114,6 +117,22 @@ export function createCoachmarksEngine(
   // re-fire onHighlightStarted for the same step.
   let firedHighlightKey: string | null = null;
 
+  // `blockPage`: released only in destroy(). Set once, so a second drive() or highlight()
+  // on the same engine doesn't stack a second block.
+  let releasePageBlock: (() => void) | null = null;
+
+  // `layout: "full-width"` without a boundary element: warn once per engine.
+  let boundaryWarned = false;
+  function resolveBoundary(): HTMLElement | null {
+    if (options.layout !== "full-width") return null;
+    const el = options.boundary?.() ?? null;
+    if (!el && !boundaryWarned) {
+      boundaryWarned = true;
+      devWarn(warnings.boundaryMissing());
+    }
+    return el;
+  }
+
   const container = document.createElement("div");
   container.setAttribute("data-testid", "coachmarks-root");
   document.body.appendChild(container);
@@ -134,8 +153,10 @@ export function createCoachmarksEngine(
     // specs. `currentStep` keeps the authored step (selectors intact); `currentPopovers`
     // holds the resolved element-anchored specs.
     const popovers = resolvePopovers(popoversOf(step));
+    const fullWidthBoundary = resolveBoundary();
     store.setState((prev) => ({
       ...prev,
+      ...(options.layout === "full-width" ? { fullWidthBoundary } : null),
       activeIndex: index,
       currentStep: step,
       currentPopovers: popovers,
@@ -143,6 +164,10 @@ export function createCoachmarksEngine(
       active: true,
       preFocusAnchor: prev.preFocusAnchor ?? captureActiveElement(),
     }));
+    // Block the page from the moment the first step is shown until destroy().
+    if (options.blockPage && !releasePageBlock) {
+      releasePageBlock = blockPage(container);
+    }
     // onHighlightStarted is fired by the primary Popover once it has mounted
     // and (for anchored steps) floating-ui has reported isPositioned. This
     // ensures consumer code that touches the popover or its rect runs after
@@ -537,6 +562,16 @@ export function createCoachmarksEngine(
     }
     const preAnchor = s.preFocusAnchor;
 
+    // Unblock before focus is restored, so the focus move can't land on an element that
+    // is still inert.
+    releasePageBlock?.();
+    releasePageBlock = null;
+    // Another engine may still block the page: then the page, focus target included, is
+    // still inert, so focus goes to that tour's primary popover (the most recently opened
+    // one) instead, and the page is left alone.
+    const stillBlocking = blockingContainers();
+    const survivingTour = stillBlocking[stillBlocking.length - 1];
+
     store.setState((prev) => ({
       ...prev,
       active: false,
@@ -547,7 +582,13 @@ export function createCoachmarksEngine(
       waitDispose: null,
     }));
 
-    if (focusInEngine) {
+    if (focusInEngine && survivingTour) {
+      survivingTour
+        .querySelector<HTMLElement>(
+          '.coachmarks-popover[data-coachmarks-popover-index="0"]',
+        )
+        ?.focus({ preventScroll: true });
+    } else if (focusInEngine) {
       if (focusTarget?.isConnected) {
         focusTarget.focus({ preventScroll: true });
         // Only a target that is not focusable as it is gets tabindex="-1", so a focusable one
