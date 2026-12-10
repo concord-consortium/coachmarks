@@ -95,6 +95,8 @@ export function measureHighlight(
     radii = [spot.radius, spot.radius, spot.radius, spot.radius];
   } else {
     outset = (opts.showOutlineRing ?? true) ? ringWidth() : 0;
+    // Each corner follows the target's own radius, so the ring hugs pill- and tab-shaped
+    // controls. Adding the outset keeps the stroke parallel to the target's corner.
     const cs = getComputedStyle(target);
     radii = [
       cornerRadius(cs.borderTopLeftRadius) + outset,

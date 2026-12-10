@@ -93,9 +93,8 @@ function OutlineRing({
   // element does not exist yet when the effect first runs.
   const [ringEl, setRingEl] = useState<HTMLDivElement | null>(null);
 
-  // Re-measure on a step change even when the ring target is the same element, but only
-  // when the step's spec can change what's drawn (spotlight or ringRect); otherwise the
-  // plain ring's effect runs exactly as before.
+  // Re-measure on a step change even when the ring target is unchanged, when the step's
+  // spec can change what's drawn (spotlight or ringRect).
   const specDep = isSpotlight || spec.ringRect ? spec : null;
   const specRef = useRef(spec);
   specRef.current = spec;
@@ -131,11 +130,6 @@ function OutlineRing({
     void refreshTick;
     void specDep;
     const measure = () => {
-      // Follow the target's own corner radii so the ring hugs pill/tab-shaped controls
-      // (different corners per button) instead of a fixed radius. The ring sits outset
-      // px outside the target on every side (= the themed stroke width, so the stroke is
-      // flush just outside it), with the outset added to each corner to keep the stroke
-      // parallel to the target's corner. The spotlight uses its own padding and radius.
       const next = measureHighlight(specRef.current, opts, isSpotlight);
       setRect((prev) =>
         prev?.top === next.top &&

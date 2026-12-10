@@ -1117,7 +1117,7 @@ function PopoverContent({
       <div
         ref={setFloating}
         style={inlineStyles}
-        // biome-ignore lint/a11y/useSemanticElements: <dialog> would introduce top-layer / ::backdrop / inert behavior that conflicts with FloatingPortal positioning; <div role="dialog" aria-modal="false"> gives the SR semantic without those side effects.
+        // biome-ignore lint/a11y/useSemanticElements: <dialog> would introduce top-layer / ::backdrop / inert behavior that conflicts with FloatingPortal positioning; <div role="dialog"> gives the SR semantic without those side effects.
         role="dialog"
         // A blocked page (`blockPage`) really is modal to the user, so say so, but only
         // when the step shows this one popover: in a group step, a modal primary would put
