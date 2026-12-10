@@ -213,7 +213,8 @@ engine.drive([
   (`gap` away) when it fits, otherwise above it, but never higher than the boundary's top
   plus `topPadding`; a target too tall to fit alongside the card pins the card there. A
   step with no target is centered in the boundary with no arrow. The card follows
-  scrolling and resizing, and slides from step to step once the next target has scrolled
+  scrolling and resizing, but stays inside the boundary when its target scrolls out of
+  it, so its buttons stay usable. It slides from step to step once the next target has scrolled
   into view. Dragging is off. If `boundary` is missing or returns null, the tour uses the
   default layout and warns once. Companion popovers keep the default layout. If the
   boundary contains a sticky heading, set `topPadding` to keep the card below it.

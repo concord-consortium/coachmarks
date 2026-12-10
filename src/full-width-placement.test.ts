@@ -117,6 +117,34 @@ describe("computeFullWidthPlacement", () => {
     expect(r.arrowX).toBe(366 - 12 - 8);
   });
 
+  it("stays inside the boundary when its target is scrolled above it", () => {
+    const r = computeFullWidthPlacement(target(-200), card, boundary, settings);
+    expect(r.side).toBe("below");
+    expect(r.y).toBe(100 + 10);
+  });
+
+  it("stays inside the boundary when its target is scrolled below it", () => {
+    const r = computeFullWidthPlacement(target(1200), card, boundary, settings);
+    expect(r.side).toBe("above");
+    expect(r.y).toBe(900 - 12 - 150);
+  });
+
+  it("keeps a card taller than the boundary at the boundary's top", () => {
+    const r = computeFullWidthPlacement(
+      target(-200),
+      { height: 900 },
+      boundary,
+      settings,
+    );
+    expect(r.y).toBe(100 + 10);
+  });
+
+  it("does not move the card while any of the target is still in the boundary", () => {
+    // target bottom 101 is 1px inside the boundary: card at 115, past the top limit 110
+    const r = computeFullWidthPlacement(target(61), card, boundary, settings);
+    expect(r.y).toBe(101 + 14);
+  });
+
   it("honors custom inset, gap and topPadding", () => {
     const custom = { inset: 20, gap: 30, topPadding: 70 };
     const below = computeFullWidthPlacement(

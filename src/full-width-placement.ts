@@ -84,5 +84,13 @@ export function computeFullWidthPlacement(
   const arrowX =
     maxX < minX ? width / 2 : Math.min(Math.max(center, minX), maxX);
 
+  // A target scrolled out of the boundary doesn't take the card with it: the card stays
+  // inside, so its buttons stay usable. Only a target fully outside the boundary is
+  // affected. A card taller than the boundary keeps its top in view.
+  y = Math.max(
+    highest,
+    Math.min(y, boundaryBottom - BOTTOM_PADDING - card.height),
+  );
+
   return { x, y, width, side, arrowX };
 }
