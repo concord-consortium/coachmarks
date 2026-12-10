@@ -208,7 +208,8 @@ export interface EngineOptions {
    *  technology) from the first step until `destroy()`. A step that shows a single
    *  popover is then announced as a modal dialog. Focus is kept inside the tour: when a
    *  step starts and focus isn't already in it, it moves into the popover, so
-   *  `initialFocus: "none"` acts like `"popover"` here. Default false. */
+   *  `initialFocus: "none"` acts like `"popover"` here, and `"first-button"` falls back
+   *  to the popover when no button is usable. Default false. */
   blockPage?: boolean;
   /** Decorative element placed on the spotlight's top edge, moving with it. Drawn only
    *  with `spotlight`. Renders in the library's own React root, so it can't use the host

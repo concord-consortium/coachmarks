@@ -675,6 +675,39 @@ describe("blockPage", () => {
     });
   });
 
+  describe('with initialFocus: "first-button"', () => {
+    async function startFromPageButton(args: CreateCoachmarksEngineArgs) {
+      const { button } = pageContent();
+      button.focus();
+      const engine = makeEngine({ initialFocus: "first-button", ...args });
+      await act(async () => {
+        engine.drive([
+          { element: makeAnchor(A), popover: { title: "One" } },
+          { element: makeAnchor(B), popover: { title: "Two" } },
+        ]);
+      });
+      await flushReact();
+      return { engine, button };
+    }
+
+    it("focuses the first usable button when the page is blocked", async () => {
+      await startFromPageButton({ blockPage: true });
+      expect(document.activeElement).toBe(
+        screen.getByTestId("coachmarks-popover-next-btn"),
+      );
+    });
+
+    it("moves focus into the popover when no button is usable", async () => {
+      await startFromPageButton({ blockPage: true, showButtons: [] });
+      expect(document.activeElement).toBe(dialog());
+    });
+
+    it("is unchanged without blockPage: with no usable button, focus stays on the page", async () => {
+      const { button } = await startFromPageButton({ showButtons: [] });
+      expect(document.activeElement).toBe(button);
+    });
+  });
+
   describe("removing a companion that has focus", () => {
     async function blockedGroup(args: CreateCoachmarksEngineArgs) {
       pageContent();

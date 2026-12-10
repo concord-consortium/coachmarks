@@ -639,16 +639,19 @@ function PopoverContent({
   useEffect(() => {
     if (!popoverEl) return;
     if (!shouldFocus) return;
-    if (initialFocus === "none") {
-      // A blocked page (`blockPage`) is modal, so focus must be inside the tour: the
-      // element that had it may have just become inert, leaving it on <body>. Move it
-      // into the popover unless it's already in the tour. The dialog then announces
-      // itself, so the step's live-region announcement stays silent.
+    // A blocked page (`blockPage`) is modal, so focus must be inside the tour: the
+    // element that had it may have just become inert, leaving it on <body>. Move it
+    // into the popover unless it's already in the tour. The dialog then announces
+    // itself, so the step's live-region announcement stays silent.
+    const keepFocusInBlockedTour = () => {
       const active = document.activeElement;
       if (opts.blockPage && !actionGated && !container.contains(active)) {
         popoverEl.focus({ preventScroll: true });
         focusPulledForStep.current = stepKey;
       }
+    };
+    if (initialFocus === "none") {
+      keepFocusInBlockedTour();
       return;
     }
     if (initialFocus === "popover") {
@@ -668,9 +671,11 @@ function PopoverContent({
         const btn = popoverEl.querySelector<HTMLButtonElement>(sel);
         if (btn && !btn.disabled) {
           btn.focus({ preventScroll: true });
-          break;
+          return;
         }
       }
+      // No usable button.
+      keepFocusInBlockedTour();
     }
   }, [
     popoverEl,
