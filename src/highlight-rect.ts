@@ -50,6 +50,28 @@ export interface Highlight extends PlacementRect {
   radii: [number, number, number, number];
 }
 
+/** The corner radii the browser really draws. When two corners on one side add up to
+ *  more than that side's length, CSS scales all four radii down by the same factor, the
+ *  smallest of the side lengths divided by their two corners' sum. Radii that fit are
+ *  returned unchanged. */
+export function usedRadii(
+  width: number,
+  height: number,
+  radii: Highlight["radii"],
+): Highlight["radii"] {
+  const [tl, tr, br, bl] = radii;
+  let f = 1;
+  for (const [length, sum] of [
+    [width, tl + tr],
+    [width, bl + br],
+    [height, tl + bl],
+    [height, tr + br],
+  ]) {
+    if (sum > length) f = Math.min(f, Math.max(0, length) / sum);
+  }
+  return f === 1 ? radii : [tl * f, tr * f, br * f, bl * f];
+}
+
 /** What the library draws around an anchored popover's ring target, in viewport
  *  coordinates:
  *  - the spotlight (primary popover with `spotlight` on): the target plus `padding` on each

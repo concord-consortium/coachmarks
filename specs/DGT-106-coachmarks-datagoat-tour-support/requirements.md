@@ -109,6 +109,7 @@ An opt-in layout, measured against a host-supplied boundary element (DataGOAT pa
 
 - With the spotlight on, an app can supply an element (a React node) that sits on the spotlight's top edge and moves with it from step to step.
 - The perch runs along the straight part of the top edge, inside the rounded corners. The element is centered and bottom-aligned on the line by default.
+- The corners are taken as the browser draws them: a radius too large for the highlight (for example `radius: 999` for a pill) is scaled down first, as CSS does, so the perch stays centered.
 - The perch's width is exposed as a CSS variable, so the app can move its element along the edge. DataGOAT's goat walks.
 - The perch is drawn **over** the card where they overlap (when the card is above the target, its arrow meets the spotlight's top edge), as in the prototype. It never blocks clicks: the card's buttons under it stay usable.
 - The perch is decorative (`aria-hidden`).

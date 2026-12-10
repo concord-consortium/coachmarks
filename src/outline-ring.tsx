@@ -12,6 +12,7 @@ import {
   type Highlight,
   measureHighlight,
   ringTargetOf,
+  usedRadii,
 } from "./highlight-rect";
 import { type Store, useStore } from "./store";
 import type { AnchoredPopover } from "./types";
@@ -213,7 +214,8 @@ function Perch({
   motionClasses: string;
   children: ReactNode;
 }) {
-  const [tl, tr] = rect.radii;
+  // The corners as drawn: radii too large for the rect are scaled down by the browser.
+  const [tl, tr] = usedRadii(rect.width, rect.height, rect.radii);
   const width = Math.max(0, rect.width - tl - tr);
   return (
     <div

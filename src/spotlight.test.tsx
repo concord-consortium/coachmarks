@@ -415,7 +415,9 @@ describe("perch", () => {
     );
   });
 
-  it("is never negative in width", async () => {
+  it("uses the corners as drawn when the radius is too large for the spotlight", async () => {
+    // A is 50 x 30. CSS draws radius 40 as 15 (30 / (40 + 40) = 0.375), so the straight
+    // top edge runs from left + 15, 20px wide, centered on the spotlight.
     const engine = makeEngine({
       spotlight: { padding: 0, radius: 40 },
       perch: <span />,
@@ -424,8 +426,10 @@ describe("perch", () => {
       engine.highlight({ element: makeAnchor(A), popover: { title: "T" } });
     });
     await flushReact();
+    expect(perch()?.style.left).toBe(`${A.left + 15}px`);
+    expect(perch()?.style.width).toBe("20px");
     expect(perch()?.style.getPropertyValue("--coachmarks-perch-width")).toBe(
-      "0px",
+      "20px",
     );
   });
 
