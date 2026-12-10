@@ -498,6 +498,27 @@ describe('layout: "full-width"', () => {
       expect(isSliding()).toBe(false);
     });
 
+    it("lets a slide longer than the default fallback run to the end", async () => {
+      const style = document.createElement("style");
+      style.textContent =
+        ".coachmarks-popover--sliding { transition-duration: 1.5s; }";
+      document.head.appendChild(style);
+      try {
+        const engine = await driveThree();
+        await next(engine);
+        await settle();
+        expect(isSliding()).toBe(true);
+        // Past the 1s fallback, but the 1.5s slide isn't over yet (no transitionend).
+        await wait(1000);
+        expect(isSliding()).toBe(true);
+        // 1.5s + 50ms.
+        await wait(600);
+        expect(isSliding()).toBe(false);
+      } finally {
+        style.remove();
+      }
+    });
+
     it("holds the card at its last position while the next target is still moving", async () => {
       // The third step's target keeps moving (as during a smooth scroll) until `moving` is
       // cleared.

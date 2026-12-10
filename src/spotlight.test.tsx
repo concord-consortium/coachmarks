@@ -289,6 +289,40 @@ describe("spotlight", () => {
     expect(s.classList.contains("coachmarks-outline-ring--moving")).toBe(true);
   });
 
+  it("lets a glide longer than the default run to the end", async () => {
+    const style = document.createElement("style");
+    style.textContent =
+      ".coachmarks-outline-ring--spotlight { transition-duration: 0.8s; }";
+    document.head.appendChild(style);
+    try {
+      const engine = makeEngine({ spotlight: true });
+      await act(async () => {
+        engine.drive([
+          { element: makeAnchor(A), popover: { title: "One" } },
+          { element: makeAnchor(B), popover: { title: "Two" } },
+        ]);
+      });
+      await flushReact();
+      await act(async () => {
+        engine.moveNext();
+      });
+      await flushReact();
+      const s = spotlight() as HTMLElement;
+      // Past the default 500ms, but the 0.8s glide isn't over yet.
+      await wait(650);
+      expect(s.classList.contains("coachmarks-outline-ring--moving")).toBe(
+        true,
+      );
+      // 0.8s + 50ms.
+      await wait(350);
+      expect(s.classList.contains("coachmarks-outline-ring--moving")).toBe(
+        false,
+      );
+    } finally {
+      style.remove();
+    }
+  });
+
   it("adds the reduced-motion class under prefers-reduced-motion", async () => {
     vi.spyOn(window, "matchMedia").mockImplementation(
       (query: string) =>

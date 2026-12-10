@@ -38,6 +38,7 @@ import {
 import { renderProgressText } from "./progress-text";
 import { scrollTargetIntoView } from "./scroll-into-view";
 import { type Store, useStore } from "./store";
+import { transitionTimeout } from "./transition-time";
 import type {
   AnchoredPopover,
   EngineOptions,
@@ -66,7 +67,7 @@ const previousToByStore = new WeakMap<
 const SETTLE_FRAMES = 3;
 const SETTLE_CAP_MS = 1000;
 // Fallback for removing the sliding class when no transitionend arrives (e.g. the card
-// didn't move).
+// didn't move). A longer slide set by the app waits for that slide instead.
 const SLIDE_CLEAR_MS = 1000;
 
 // The live region empties this long after it fills, so browsing the dialog doesn't find its text twice.
@@ -912,9 +913,12 @@ function PopoverContent({
   // The slide ends on transitionend; this catches a slide that never ran.
   useEffect(() => {
     if (!sliding) return;
-    const t = window.setTimeout(() => setSliding(false), SLIDE_CLEAR_MS);
+    const t = window.setTimeout(
+      () => setSliding(false),
+      transitionTimeout(popoverEl, SLIDE_CLEAR_MS),
+    );
     return () => window.clearTimeout(t);
-  }, [sliding]);
+  }, [sliding, popoverEl]);
 
   // Fire onHighlightStarted once per step entry, after the popover has mounted
   // and (for anchored steps) floating-ui has computed its first position. Only

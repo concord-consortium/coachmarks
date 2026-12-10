@@ -15,6 +15,7 @@ import {
   usedRadii,
 } from "./highlight-rect";
 import { type Store, useStore } from "./store";
+import { transitionTimeout } from "./transition-time";
 import type { AnchoredPopover } from "./types";
 import { useReducedMotion } from "./use-reduced-motion";
 
@@ -25,7 +26,8 @@ interface OutlineRingsProps {
 
 /** After a step change, the spotlight glides (CSS transition) while it follows its new
  *  target, and stops gliding once the target's rect has been still this long — longer than
- *  the default 0.42s transition, so a glide in progress isn't cut short. */
+ *  the default 0.42s transition, so a glide in progress isn't cut short. A longer
+ *  transition set by the app waits for that transition instead. */
 const SPOTLIGHT_SETTLE_MS = 500;
 
 /** Outer component: iterates `state.currentPopovers` and renders one inner OutlineRing per
@@ -99,8 +101,8 @@ function OutlineRing({
   specRef.current = spec;
 
   // Spotlight: glide between steps. `moving` is set on each step change and cleared once
-  // the spotlight's rect has been still for SPOTLIGHT_SETTLE_MS, so following a scroll or
-  // resize within a step is immediate.
+  // the spotlight's rect has been still for SPOTLIGHT_SETTLE_MS (or its own transition, when
+  // that's longer), so following a scroll or resize within a step is immediate.
   const stepKey = useStore(store, (s) => `${s.seqId}:${s.activeIndex}`);
   const prefersReducedMotion = useReducedMotion();
   const reducedMotion = prefersReducedMotion || opts.animate === false;
@@ -120,9 +122,9 @@ function OutlineRing({
     window.clearTimeout(settleTimer.current);
     settleTimer.current = window.setTimeout(
       () => setMoving(false),
-      SPOTLIGHT_SETTLE_MS,
+      transitionTimeout(ringEl, SPOTLIGHT_SETTLE_MS),
     );
-  }, [moving, rect]);
+  }, [moving, rect, ringEl]);
   useEffect(() => () => window.clearTimeout(settleTimer.current), []);
 
   useEffect(() => {

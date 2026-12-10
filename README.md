@@ -297,7 +297,8 @@ Other useful variables:
 - `--coachmarks-card-slide-duration` / `--coachmarks-card-slide-easing` (default `0.28s`
   / `cubic-bezier(0.4, 0, 0.2, 1)`) — the full-width card's slide between steps.
 
-None of the motion runs under `prefers-reduced-motion: reduce` or `animate: false`.
+Durations longer than the defaults are fine: the glide and the slide run to the end. None
+of the motion runs under `prefers-reduced-motion: reduce` or `animate: false`.
 
 ### DataGOAT theme
 
