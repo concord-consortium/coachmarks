@@ -6,7 +6,7 @@
 
 ## Architecture summary
 
-Seven opt-in features, delivered demo-first in four phases. Each phase ends with a review before moving on.
+Seven opt-in features, delivered demo-first in four phases. Each phase ends with a review before moving on. An eighth, app-controlled scrolling, was added after Phase 4 (see the end of this plan). Fixes from the PR review are folded into the sections below.
 
 1. **Phase 1, the self-contained pieces:** the new options' types, dot progress, Previous on the first step, the `datagoat` theme, and a DataGOAT demo section that later phases add toggles to.
 2. **Phase 2, full-width placement:** a pure placement function that positions one persistent card for every step, which slides from step to step once the next target has scrolled into view.
@@ -53,7 +53,7 @@ Design rules:
 
 **Files affected**:
 - `src/popover.tsx`: render `<div class="coachmarks-popover-progress-dots" aria-hidden="true">` with one `<span class="coachmarks-popover-progress-dot">` per step, the current one adding `coachmarks-popover-progress-dot--current`. Next to it, render a `.coachmarks-visually-hidden` element containing `renderProgressText(opts.progressText, current, total)`. With the default style, render today's text unchanged.
-- `src/styles/base.css`: the dots row (flex, wrap) and a dot (a circle with no color). Sizes and colors come from the theme.
+- `src/styles/base.css`: the dots row (flex, wrap, 6px gap) and a neutral default dot. The dots appear only when the app sets `progressStyle: "dots"`; the default makes them visible when the theme doesn't style them: an 8px circle in the popover's text color at 35%, the current one solid. A theme can set its own size and colors.
 
 **Estimated diff size**: ~40 lines.
 
@@ -61,19 +61,18 @@ Design rules:
 
 #### Previous on the first step
 
-**Summary**: With `showPreviousOnFirstStep`, show Previous on step 1. There, Previous (and ArrowLeft) calls `onPreviousFromFirstStep` instead of moving. Gated tours ignore the option.
+**Summary**: With `showPreviousOnFirstStep`, show Previous on step 1 of a tour. There, Previous (and ArrowLeft) calls `onPreviousFromFirstStep` instead of moving. Gated tours and a one-off `highlight()` (which has no tour to leave) ignore the option.
 
 **Files affected**:
-- `src/popover.tsx`: `showPrev` is also true on the first step when `opts.showPreviousOnFirstStep && !actionGated`; on the first step, the button calls the callback.
-- `src/use-keyboard-control.ts`: ArrowLeft on the first step calls the callback under the same conditions, only when keyboard control and step navigation are on.
+- `src/popover.tsx`: `showPrev` is also true on the first step of a tour when `opts.showPreviousOnFirstStep && !actionGated`; there, `movePrevious` calls the callback instead of moving. ArrowLeft already goes through `movePrevious`, so `use-keyboard-control.ts` needs no change.
 - `src/engine.tsx`: route the callback like the other `EngineCallbacks`.
 
 **Estimated diff size**: ~40 lines.
 
-**Tests** (`popover.test.tsx`, `use-keyboard-control.test.ts`, `engine.test.tsx`):
+**Tests** (`popover.test.tsx`, `engine.test.tsx`):
 - Default: no Previous on step 1, and ArrowLeft on step 1 does nothing (unchanged).
 - With the option: Previous shows on step 1; a click calls the callback once and the step doesn't change; ArrowLeft does the same.
-- Gated tours ignore the option.
+- Gated tours and a one-off `highlight()` ignore the option.
 - Previous on later steps is unchanged.
 
 #### DataGOAT theme
@@ -93,8 +92,8 @@ Design rules:
   - **Spotlight** (used in Phase 3): `--coachmarks-ring-color: #D11E32`, `--coachmarks-ring-width: 2px`, `--coachmarks-spotlight-dim: rgba(5, 7, 10, 0.35)`.
   - **Fonts:** `var(--coachmarks-font-body, inherit)` and `var(--coachmarks-font-display, inherit)`. No bundled fonts.
   - **Text colors:** CSS variables with the prototype's values as defaults.
-  - **Optional:** the prototype's tour fade-in (`tourIntro`, 0.42s fade and 12px rise) on the first step only, skipped under reduced motion. Include only if it doesn't touch other themes.
-- `package.json`: `exports["./styles/datagoat"] = "./dist/styles/datagoat.css"`. `scripts/copy-styles.mjs` already copies the whole folder.
+  - **Optional:** the prototype's tour fade-in (`tourIntro`, 0.42s fade and 12px rise) on the first step only, skipped under reduced motion. Include only if it doesn't touch other themes. (Not included.)
+- `package.json`: `exports["./styles/datagoat"] = "./dist/styles/datagoat.css"`, plus `.css`-suffixed copies of all three theme exports (`./styles/hazbot.css`, `./styles/codap.css`, `./styles/datagoat.css`), added in Phase 4: datagoat's TypeScript (`noUncheckedSideEffectImports`) rejects a side-effect import whose name doesn't end in `.css`. `scripts/copy-styles.mjs` already copies the whole folder.
 - `demo/theme-loader.ts`: add `datagoat`.
 
 **Estimated diff size**: ~200 lines of CSS.
@@ -142,7 +141,7 @@ Why not floating-ui: the card must persist across steps with and without a targe
   - **Step change:** hold the card where it is until the target's highlighted rect has been unchanged for 3 animation frames (the scroll has ended, or never started), capped at 1s. Then place it with the class `coachmarks-popover--sliding`, removed on `transitionend` (or after a timeout), or as soon as following a scroll or resize moves the card. On the first step the card is hidden (`opacity: 0`) until it's placed, and doesn't slide. `onHighlightStarted` fires once the step's card is placed.
   - **Arrow:** `ViewportArrow` (the library's port of `FloatingArrow`), on the card's top edge when it's below the target and on its bottom edge when it's above or pinned, offset to the result's `arrowX`. None for a step with no target. The step's own viewport `position` and `arrow` are ignored.
   - **Both:** dragging is off in this layout.
-- `src/styles/base.css`: `.coachmarks-popover.coachmarks-popover--sliding`, transitioning `top` and `left` over `--coachmarks-card-slide-duration` (default `0.28s`) with `--coachmarks-card-slide-easing` (default `cubic-bezier(0.4, 0, 0.2, 1)`). Two classes, so a theme's own `transition` on `.coachmarks-popover` doesn't override it. The class is never added under reduced motion or `animate: false`.
+- `src/styles/base.css`: `.coachmarks-popover.coachmarks-popover--sliding`, transitioning `top` and `left` over `--coachmarks-card-slide-duration` (default `0.28s`) with `--coachmarks-card-slide-easing` (default `cubic-bezier(0.4, 0, 0.2, 1)`). Two classes, so a theme's own `transition` on `.coachmarks-popover` doesn't override it. The class is never added under reduced motion or `animate: false`. The rule comes before the existing `--dragging` and `--reduced-motion` rules, so turning on reduced motion during a slide stops it.
 - `src/warnings.ts`: the one-time missing-boundary warning.
 - `demo/sections/datagoat-tour.tsx`: a "Full-width card" toggle, column-width and centered-column controls, a pinned "Save" footer step (above), and the tall control (pinned). Check below, above and pinned, and the targetless step, at 360px, 390px and 440px column widths and with a centered column in a wide window. Step forward and back after scrolling the column: the card must never appear outside it, and must slide between steps.
 
@@ -171,14 +170,14 @@ Why not floating-ui: the card must persist across steps with and without a targe
 
 **Estimated diff size**: ~60 lines.
 
-**Tests** (`outline-ring.test.tsx`, `engine.test.tsx`): `spotlight: true` with `showOutlineRing: false` still draws the spotlight and no plain rings; a tour that goes target → no target → target shows no spotlight on the middle step, then a new spotlight on the third (no error, no stale element); the class, padding and radius only with the option; `ringRect` honored (spotlight and plain ring); one spotlight in a group step; the reduced-motion class; default rings unchanged. Whether the spotlight really glides is a demo check. Also check how its glide reads next to the full-width card, which waits for the scroll to end before it slides; if the two look out of step, hold the spotlight with the card. If the ring turns out to remount between steps, stop and discuss before changing how it's keyed.
+**Tests** (`spotlight.test.tsx`): `spotlight: true` with `showOutlineRing: false` still draws the spotlight and no plain rings; a tour that goes target → no target → target shows no spotlight on the middle step, then a new spotlight on the third (no error, no stale element); the class, padding and radius only with the option; `ringRect` honored (spotlight and plain ring); one spotlight in a group step; the reduced-motion class; default rings unchanged. Whether the spotlight really glides is a demo check. Also check how its glide reads next to the full-width card, which waits for the scroll to end before it slides; if the two look out of step, hold the spotlight with the card. If the ring turns out to remount between steps, stop and discuss before changing how it's keyed.
 
 #### Page blocking
 
 **Summary**: With `blockPage`, make everything outside the library's container `inert` while a tour is open.
 
 **Files affected**:
-- `src/page-block.ts` (new): `blockPage(container)` sets `inert` on each child of `document.body` except `container` that isn't already inert, and returns a release function that clears only those. While blocked, a `MutationObserver` on `document.body` (`childList` only) makes newly added children inert too (except `container`), and records them so release clears them as well. Release disconnects the observer. It also reports how many engines hold the block (`blockingEngineCount()`, with `subscribeBlockingEngines()` to hear when that changes).
+- `src/page-block.ts` (new): one block shared by every engine that uses `blockPage`, so two tours open at once don't block each other's popovers. `blockPage(container)` sets `inert` on each child of `document.body` that isn't already inert, except the containers of blocking engines (a container another engine's block caught is released), and returns a release function. While blocked, a `MutationObserver` on `document.body` (`childList` only) makes newly added children inert too, and records them. The page is unblocked, and the observer disconnected, only when the last engine's block is released; only the elements this module made inert are cleared. It also reports which engines hold the block (`blockingContainers()`, `blockingEngineCount()`, and `subscribeBlockingEngines()` to hear when the count changes).
 - `src/engine.tsx`:
   - **Start:** block when the first step is shown. A second `drive()` / `highlight()` on the same engine must not stack a second block.
   - **End:** release only in `destroy()`, which every finished tour goes through (Done calls `destroy()` from `moveNext()`). Close, Escape and anchor loss only call `onCancelRequested`; the popover stays up until the consumer calls `destroy()`, so the page stays blocked until then. Document this in the README.
@@ -187,13 +186,13 @@ Why not floating-ui: the card must persist across steps with and without a targe
 
 **Estimated diff size**: ~60 lines.
 
-**Tests** (`page-block.test.ts`, `engine.test.tsx`, `popover.test.tsx`):
+**Tests** (`page-block.test.ts`, `spotlight.test.tsx`):
 - `inert` on siblings, not on the container; already-inert elements left alone on release.
 - A child added to `<body>` while blocked becomes inert and is released with the rest; the observer is disconnected after release.
 - Done releases. `destroy()` releases.
 - A consumer that does **not** destroy after `onCancelRequested` (close, Escape) keeps the page blocked while the popover is up; destroying later releases.
 - After `destroy()`, focus lands on the restored element (it isn't inert at that moment). With two blocking engines, destroying the one with focus moves focus to the other's popover and leaves the page's anchor alone (no `tabindex`); destroying the last restores focus to the page.
-- Repeated `drive()` doesn't stack.
+- Repeated `drive()` doesn't stack. Two blocking engines: neither container is inert, and the page stays blocked until both are destroyed.
 - `aria-modal` follows the option; a blocked group step has `"false"` on every popover, and `"true"` again once its companions are dismissed; with two blocking engines open, neither is modal, and the one left open is again once the other is destroyed. `page-block.test.ts` covers the engine count and its notifications.
 - Under `blockPage` with `initialFocus: "none"`, focus moves into the popover on step entry; it isn't moved when it's already in a popover; without `blockPage`, `"none"` is unchanged. Under `blockPage` with `"first-button"`, the first usable button gets focus, or the popover when there is none; without `blockPage`, nothing changes.
 - In a blocked group step, closing or dropping the companion that has focus moves focus to the primary popover (with `initialFocus` `"popover"` and `"none"`); a step change that drops the focused companion moves focus to the primary, even when as many companions are dropped as in the step before; focus elsewhere in the tour isn't moved; without `blockPage`, nothing moves it.
@@ -209,27 +208,13 @@ Why not floating-ui: the card must persist across steps with and without a targe
 
 **Estimated diff size**: ~50 lines.
 
-**Tests**: no perch without the spotlight or without `perch`; no perch on a step without a target; position and width follow the spotlight (stubbed rects), using the radii as drawn when they're too large (`highlight-rect.test.ts` covers `usedRadii`), including its `moving` and reduced-motion classes; `aria-hidden` and `inert`; the content renders; it is drawn above the popover (z-index) and never takes clicks (`pointer-events: none`).
+**Tests** (`spotlight.test.tsx`): no perch without the spotlight or without `perch`; no perch on a step without a target; position and width follow the spotlight (stubbed rects), using the radii as drawn when they're too large (`highlight-rect.test.ts` covers `usedRadii`), including its `moving` and reduced-motion classes; `aria-hidden` and `inert`; the content renders; it is drawn above the popover (z-index) and never takes clicks (`pointer-events: none`).
 
 #### Demo
 
 Add "Spotlight", "Block page" (with a click counter on the mock page) and "Perch" (a placeholder SVG) toggles to the DataGOAT section. Check each alone and all of them together with the Phase 1 and 2 options, as DataGOAT will use them, including the step without a target.
 
 **Review checkpoint 3:** the staged changes, plus every toggle together in the demo.
-
-### Addition after Phase 4 - App-controlled scrolling
-
-**Summary**: Requested by DGT-107 after Phase 4 was done. An optional `scrollToTarget` replaces the library's step-entry `scrollTargetIntoView` call, so DataGOAT can port the prototype's `scrollDeltaFor`. The full-width hold already waits for any target movement to stop (3 stable frames, up to 1s), so an app-driven scroll needs no other change; the prototype's eased scroll takes 0.42s.
-
-**Files affected**:
-- `src/types.ts`: `scrollToTarget?: (el: HTMLElement, ctx: ScrollToTargetContext) => void` on `EngineOptions`; the `ScrollToTargetContext` type (`smooth`, `getPopover`).
-- `src/index.ts`: export `ScrollToTargetContext`.
-- `src/popover.tsx`: the step-entry scroll effect calls `opts.scrollToTarget` when set, otherwise `scrollTargetIntoView` as before. Only the primary popover calls it, so it runs once per step and `getPopover` returns the primary; companion popovers don't scroll when it's set. `getPopover` reads a ref, because the popover may mount after the scroll starts.
-- `README.md`: the option, in the Behavior list and the full-width section.
-
-**Estimated diff size**: ~25 lines + tests + docs.
-
-**Tests** (`popover.test.tsx`): called once per step entry instead of the default (not on `refresh()`; again on a new step); `smooth` is false with `smoothScroll: false`; `getPopover()` returns the popover once mounted; in a group step it's called once, for the primary's target, with `getPopover()` returning the primary, and the companion isn't scrolled (without the option both still are). The existing scroll tests cover the unchanged default.
 
 ### Phase 4 - In-app check, docs, and version
 
@@ -247,7 +232,21 @@ Add "Spotlight", "Block page" (with a click counter on the mock page) and "Perch
 #### Docs, smoke test, version
 
 - `README.md`: a section per option with a short example; the DataGOAT theme import; the CSS variables the theme reads; the perch's own-React-root note.
-- `tests/smoke.test.ts`: import `@concord-consortium/coachmarks/styles/datagoat`; run `npm run test:smoke`.
+- `tests/smoke.test.ts`: import `@concord-consortium/coachmarks/styles/datagoat` and the three `.css`-suffixed theme exports; run `npm run test:smoke`.
 - Bump to `0.0.1-pre.14` in its own `chore: bump version to 0.0.1-pre.14 [DGT-106]` commit.
 
 **Review checkpoint 4:** the staged changes and the datagoat check results. Then the PR. The PR description lists each option (all off by default), links the demo section, raises the Open Questions from [requirements.md](requirements.md), and notes that a person publishes `0.0.1-pre.14` after merge for DGT-107.
+
+### Addition after Phase 4 - App-controlled scrolling
+
+**Summary**: Requested by DGT-107 after Phase 4 was done. An optional `scrollToTarget` replaces the library's step-entry `scrollTargetIntoView` call, so DataGOAT can port the prototype's `scrollDeltaFor`. The full-width hold already waits for any target movement to stop (3 stable frames, up to 1s), so an app-driven scroll needs no other change; the prototype's eased scroll takes 0.42s.
+
+**Files affected**:
+- `src/types.ts`: `scrollToTarget?: (el: HTMLElement, ctx: ScrollToTargetContext) => void` on `EngineOptions`; the `ScrollToTargetContext` type (`smooth`, `getPopover`).
+- `src/index.ts`: export `ScrollToTargetContext`.
+- `src/popover.tsx`: the step-entry scroll effect calls `opts.scrollToTarget` when set, otherwise `scrollTargetIntoView` as before. Only the primary popover calls it, so it runs once per step and `getPopover` returns the primary; companion popovers don't scroll when it's set. `getPopover` reads a ref, because the popover may mount after the scroll starts.
+- `README.md`: the option, in the Behavior list and the full-width section.
+
+**Estimated diff size**: ~25 lines + tests + docs.
+
+**Tests** (`popover.test.tsx`): called once per step entry instead of the default (not on `refresh()`; again on a new step); `smooth` is false with `smoothScroll: false`; `getPopover()` returns the popover once mounted; in a group step it's called once, for the primary's target, with `getPopover()` returning the primary, and the companion isn't scrolled (without the option both still are). The existing scroll tests cover the unchanged default.

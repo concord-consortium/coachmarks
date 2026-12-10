@@ -91,10 +91,11 @@
   white-space: nowrap;
 }
 
-/* progressStyle: "dots" — one dot per step. A long tour wraps to more rows instead of
- * pushing the buttons out of the popover. The neutral default draws the dots in the
- * popover's text color (faded except for the current step), so every theme shows them;
- * a theme can set its own size and colors. */
+/* progressStyle: "dots" — one dot per step, shown only when the app sets that style. A
+ * long tour wraps to more rows instead of pushing the buttons out of the popover. The
+ * neutral default draws the dots in the popover's text color (faded except for the
+ * current step), so they're visible when the theme doesn't style them; a theme can set
+ * its own size and colors. */
 .coachmarks-popover-progress-dots {
   display: flex;
   flex-wrap: wrap;

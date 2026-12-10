@@ -80,7 +80,7 @@ An opt-in layout, measured against a host-supplied boundary element (DataGOAT pa
 
 - An opt-in setting shows Previous on step 1.
 - Pressing it, or ArrowLeft on step 1 when keyboard control is on, calls a new callback and does nothing else. DataGOAT uses this to close the tour and return to its help card.
-- Action-gated tours ignore this setting; they never show Previous.
+- Action-gated tours ignore this setting; they never show Previous. A one-off `highlight()` ignores it too: it has no tour to leave.
 
 ### 5. Spotlight (page dimming)
 
@@ -96,6 +96,7 @@ An opt-in layout, measured against a host-supplied boundary element (DataGOAT pa
 
 - An opt-in setting makes the rest of the page unusable while a tour is open: no clicks, no keyboard focus, and hidden from assistive technology. This is done with `inert` on the page content outside the library's container.
 - The page is blocked from the moment the first step is shown until the engine is destroyed. A close, Escape or lost anchor only requests a cancel (`onCancelRequested`); the popover is still on screen until the consumer calls `destroy()`, so the page stays blocked until then. Finishing the tour (Done) destroys the engine, so it unblocks.
+- Two engines that both block the page share one block: neither blocks the other's popovers, and the page stays blocked until the last of them is destroyed.
 - Unblocking happens before the engine restores focus to the page, so that focus move can't land on an element that is still `inert`.
 - If another engine still blocks the page, the page stays `inert`, so focus can't return to it. Destroying an engine that has focus then moves focus to the other tour's popover instead (the most recently opened one), and the page is left alone.
 - Elements added to `<body>` while the page is blocked (another portal, a toast) are blocked too, and released with the rest.
@@ -122,7 +123,7 @@ Added after the first seven were built, for DGT-107.
 
 - An opt-in setting lets the app scroll each step's target into view itself, in place of the library's "just enough to be visible" scroll. DataGOAT puts each target about a third of the way down its scrolling column, and puts a tall target's first line just below the card, as the prototype does (`scrollDeltaFor`, `index.html` ~9990-10037).
 - The app is told whether to animate (not when `smoothScroll` is off or the user prefers reduced motion) and can read the card's element to allow for its height.
-- It's called once per step with a target, for the primary popover's target, never on `refresh()`.
+- The app's function is called once per step with a target, for the primary popover's target, never on `refresh()`.
 - In a group step, companion popovers aren't scrolled into view when the setting is on: the app scrolls to the step's main target only. Without the setting, every popover with a target scrolls into view, as before.
 - Without the setting, scrolling is unchanged.
 
@@ -135,8 +136,10 @@ Added after the first seven were built, for DGT-107.
 
 ## Open Questions
 
-- **Option names.** The implementation spec proposes names (`progressStyle`, `showPreviousOnFirstStep`, `onPreviousFromFirstStep`, `layout`, `boundary`, `fullWidth`, `spotlight`, `ringRect`, `blockPage`, `perch`). Confirm or rename during review.
-- **`aria-modal="true"` under `blockPage`.** This departs from the library's deliberate `aria-modal="false"`, but only when the page really is blocked. Confirm.
+- **Option names.** The implementation spec proposes names (`progressStyle`, `showPreviousOnFirstStep`, `onPreviousFromFirstStep`, `layout`, `boundary`, `fullWidth`, `spotlight`, `ringRect`, `blockPage`, `perch`, `scrollToTarget`). Confirm or rename during review.
+- **`aria-modal="true"` under `blockPage`.** This departs from the library's deliberate `aria-modal="false"`, but only when the page really is blocked, the step shows a single popover, and no other blocking engine is open. Confirm.
+- **`initialFocus: "none"` under `blockPage`.** It acts like `"popover"`, because a modal tour must hold focus. Confirm that's acceptable for any app that sets both.
+- **An engine without `blockPage` during a blocked tour.** Its popover is made inert with the rest of the page, as Requirement 6 asks (elements added to `<body>` are blocked too). That would matter if DataGOAT ever shows a plain `highlight()` while a tour is open.
 - **Perch slot vs. a geometry callback.** The spec builds a slot the library positions. The alternative is a callback such as `onSpotlightChange(rect)` that lets the app position its own element: more flexible, but every app then handles timing and z-index itself. Confirm the slot.
 
 ## Technical Notes
