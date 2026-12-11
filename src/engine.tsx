@@ -156,7 +156,9 @@ export function createCoachmarksEngine(
     const fullWidthBoundary = resolveBoundary();
     store.setState((prev) => ({
       ...prev,
-      ...(options.layout === "full-width" ? { fullWidthBoundary } : null),
+      ...(options.layout === "full-width"
+        ? { fullWidthBoundary, scrollPrediction: null }
+        : null),
       activeIndex: index,
       currentStep: step,
       currentPopovers: popovers,

@@ -1,5 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { longestTransitionMs, transitionTimeout } from "./transition-time";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  afterTransitions,
+  longestTransitionMs,
+  transitionTimeout,
+} from "./transition-time";
 
 function withTransition(duration: string, delay = "") {
   const el = document.createElement("div");
@@ -11,6 +15,7 @@ function withTransition(duration: string, delay = "") {
 
 afterEach(() => {
   document.body.innerHTML = "";
+  vi.useRealTimers();
 });
 
 describe("longestTransitionMs", () => {
@@ -41,5 +46,41 @@ describe("transitionTimeout", () => {
 
   it("is the longest transition plus 50ms when that's longer", () => {
     expect(transitionTimeout(withTransition("2s"), 1000)).toBe(2050);
+  });
+});
+
+describe("afterTransitions", () => {
+  it("waits the minimum when the element's transition is shorter", () => {
+    vi.useFakeTimers();
+    const done = vi.fn();
+    afterTransitions(withTransition("0.28s"), 420, done);
+    vi.advanceTimersByTime(419);
+    expect(done).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads the transition when the minimum is up, and waits for the rest of it", () => {
+    vi.useFakeTimers();
+    const done = vi.fn();
+    const el = document.createElement("div");
+    document.body.appendChild(el);
+    afterTransitions(el, 200, done);
+    // Set after the call, as a class added by the next render would be.
+    el.style.transitionDuration = "0.6s";
+    vi.advanceTimersByTime(600);
+    expect(done).not.toHaveBeenCalled();
+    // 0.6s + 50ms.
+    vi.advanceTimersByTime(50);
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it("can be cancelled", () => {
+    vi.useFakeTimers();
+    const done = vi.fn();
+    const cancel = afterTransitions(null, 100, done);
+    cancel();
+    vi.advanceTimersByTime(1000);
+    expect(done).not.toHaveBeenCalled();
   });
 });

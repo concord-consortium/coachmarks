@@ -150,8 +150,20 @@ export interface ScrollToTargetContext {
   /** Whether to animate the scroll: false when `smoothScroll` is false or the user
    *  prefers reduced motion. */
   smooth: boolean;
-  /** The primary popover element, or null if it hasn't mounted yet. */
+  /** The primary popover element. It is in the page, with the step's content, by the time
+   *  `scrollToTarget` is called. */
   getPopover: () => HTMLElement | null;
+}
+
+/** What `EngineOptions.scrollToTarget` may return: the scroll it is about to do. With
+ *  `layout: "full-width"`, the spotlight and the card then move straight to where the target
+ *  will be, at the same time as the scroll, instead of following it. */
+export interface ScrollToTargetResult {
+  /** How far the target will move up the screen, in px (down if negative): the scroll
+   *  distance for a target inside the scrolling area, 0 for one the scroll doesn't move. */
+  distance: number;
+  /** How long the scroll takes, in ms. 0 for a scroll that is instant or not done. */
+  duration: number;
 }
 
 export interface EngineOptions {
@@ -230,11 +242,19 @@ export interface EngineOptions {
    *  either way. In a group step, companion popovers are not scrolled into view when this
    *  is set (without it, each popover's target is). `ctx.smooth` is false
    *  when `smoothScroll` is false or the user prefers reduced motion. `ctx.getPopover()`
-   *  returns the primary popover element, or null before it exists (on the first step, read
-   *  it a frame later), e.g. to allow for the card's height. With `layout: "full-width"`, a
-   *  step's card waits for its target to stop moving (up to 1s) before it is placed, so a
-   *  custom scroll should finish within that time. */
-  scrollToTarget?: (el: HTMLElement, ctx: ScrollToTargetContext) => void;
+   *  returns the primary popover element, e.g. to allow for the card's height.
+   *
+   *  With `layout: "full-width"`, return `{ distance, duration }` to say what the scroll will
+   *  do: the spotlight and the card then move to where the target will be in the same frame,
+   *  and don't follow the target again until the scroll and their glides have ended. Return
+   *  nothing, and a step's card instead waits for its target to stop moving (up to 1s)
+   *  before it is placed, so the scroll should finish within that time. Other layouts ignore
+   *  the return value. */
+  scrollToTarget?: (
+    el: HTMLElement,
+    ctx: ScrollToTargetContext,
+    // biome-ignore lint/suspicious/noConfusingVoidType: keeps functions typed `=> void` valid.
+  ) => ScrollToTargetResult | undefined | void;
   popoverOffset?: number;
   progressText?: string;
   nextBtnText?: string;

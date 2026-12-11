@@ -16,6 +16,7 @@ export type {
   PopoverSpec,
   RingRect,
   ScrollToTargetContext,
+  ScrollToTargetResult,
   SelectorPopover,
   SpotlightOptions,
   ViewportPopover,

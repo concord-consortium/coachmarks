@@ -1,3 +1,4 @@
+import type { Highlight } from "./highlight-rect";
 import type {
   EngineCallbacks,
   EngineOptions,
@@ -71,4 +72,23 @@ export interface EngineLiveState {
   /** `layout: "full-width"`: the current step's boundary element, read from
    *  `options.boundary()` when the step is entered. Null or absent means the default layout. */
   fullWidthBoundary?: HTMLElement | null;
+  /** `layout: "full-width"`: what the current step's `scrollToTarget` said it would do, or
+   *  null when it said nothing. Cleared on every step entry. */
+  scrollPrediction?: ScrollPrediction | null;
+}
+
+/** A step's scroll, as `scrollToTarget` described it, with the target's highlight measured
+ *  just before the call. The spotlight and the full-width card move to `before` shifted up
+ *  by `distance`, and stop following the target until the scroll and their glides end. */
+export interface ScrollPrediction {
+  /** `seqId:activeIndex` of the step it was made for. */
+  stepKey: string;
+  distance: number;
+  duration: number;
+  before: Highlight;
+}
+
+/** `before` moved to where the scroll will leave it. */
+export function predictedHighlight(p: ScrollPrediction): Highlight {
+  return { ...p.before, top: p.before.top - p.distance };
 }

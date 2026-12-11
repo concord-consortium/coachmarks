@@ -21,13 +21,23 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { type EngineLiveState, dismissBehaviorOf } from "./engine-state";
+import {
+  type EngineLiveState,
+  type ScrollPrediction,
+  dismissBehaviorOf,
+  predictedHighlight,
+} from "./engine-state";
 import {
   FULL_WIDTH_DEFAULTS,
   type FullWidthPlacement,
+  type PlacementRect,
   computeFullWidthPlacement,
 } from "./full-width-placement";
-import { highlightRect, ringTargetOf } from "./highlight-rect";
+import {
+  highlightRect,
+  measureHighlight,
+  ringTargetOf,
+} from "./highlight-rect";
 import { CloseIcon } from "./icons/close";
 import { markdownToPlainText, renderMarkdown } from "./markdown";
 import {
@@ -38,7 +48,7 @@ import {
 import { renderProgressText } from "./progress-text";
 import { scrollTargetIntoView } from "./scroll-into-view";
 import { type Store, useStore } from "./store";
-import { transitionTimeout } from "./transition-time";
+import { afterTransitions, transitionTimeout } from "./transition-time";
 import type {
   AnchoredPopover,
   EngineOptions,
@@ -363,7 +373,7 @@ function PopoverContent({
 
   const arrowRef = useRef<SVGSVGElement>(null);
   const [popoverEl, setPopoverEl] = useState<HTMLElement | null>(null);
-  // Read lazily by a consumer's scrollToTarget (the element may mount after the scroll starts).
+  // Read lazily by a consumer's scrollToTarget.
   const popoverElRef = useRef<HTMLElement | null>(null);
   popoverElRef.current = popoverEl;
   const titleId = useId();
@@ -730,31 +740,47 @@ function PopoverContent({
   // shouldn't replay the scroll. `spec` and `opts.smoothScroll` are read fresh at
   // effect time but only `activeIndex` / `prefersReducedMotion` retrigger.
   const prefersReducedMotion = useReducedMotion();
-  // The step scrollToTarget was last called for. A change in the reduced-motion setting
-  // re-runs this effect within the step; the app's scroll isn't repeated for it.
-  const scrolledToTargetFor = useRef<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only retrigger on step change.
   useEffect(() => {
-    if (!anchored) return;
+    if (!anchored || opts.scrollToTarget) return;
     const target = (spec as AnchoredPopover).element;
-    if (opts.scrollToTarget) {
-      // Only the primary popover calls it, once per step, for the step's main target.
-      // Companion popovers aren't scrolled into view when the app does the scrolling.
-      if (isPrimary && scrolledToTargetFor.current !== stepKey) {
-        scrolledToTargetFor.current = stepKey;
-        opts.scrollToTarget(target, {
-          smooth: (opts.smoothScroll ?? true) && !prefersReducedMotion,
-          getPopover: () => popoverElRef.current,
-        });
-      }
-      return;
-    }
     scrollTargetIntoView(
       target,
       opts.smoothScroll ?? true,
       prefersReducedMotion,
     );
   }, [activeIndex, prefersReducedMotion, seqId]);
+
+  // The app's own scroll (`scrollToTarget`), in place of the one above. Only the primary
+  // popover calls it, once per step, for the step's main target; companion popovers aren't
+  // scrolled into view. It waits for the popover element, so getPopover() returns it: on
+  // the first step that comes one render later, still before the step is painted.
+  // The step it was last called for. A change in the reduced-motion setting re-runs this
+  // effect within the step; the app's scroll isn't repeated for it.
+  const scrolledToTargetFor = useRef<string | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only retrigger on step change, or once the popover exists.
+  useEffect(() => {
+    if (!anchored || !opts.scrollToTarget || !isPrimary || !popoverEl) return;
+    if (scrolledToTargetFor.current === stepKey) return;
+    scrolledToTargetFor.current = stepKey;
+    // Full width: measured before the call, since the app may scroll at once.
+    const before = fullWidth
+      ? measureHighlight(spec as AnchoredPopover, opts, true)
+      : null;
+    const result = opts.scrollToTarget((spec as AnchoredPopover).element, {
+      smooth: (opts.smoothScroll ?? true) && !prefersReducedMotion,
+      getPopover: () => popoverElRef.current,
+    });
+    if (before && result && Number.isFinite(result.distance)) {
+      const prediction: ScrollPrediction = {
+        stepKey,
+        distance: result.distance,
+        duration: Math.max(0, result.duration) || 0,
+        before,
+      };
+      store.setState((prev) => ({ ...prev, scrollPrediction: prediction }));
+    }
+  }, [activeIndex, prefersReducedMotion, seqId, popoverEl]);
 
   // refresh() consumption — re-run floating-ui positioning.
   useEffect(() => {
@@ -799,10 +825,15 @@ function PopoverContent({
   const canSlide = !prefersReducedMotion && opts.animate !== false;
   // Re-places the card at once, once the step's hold is over; refresh() calls it.
   const placeNowRef = useRef<(() => void) | null>(null);
+  // The scroll prediction the card was last placed from, so it is used only once.
+  const usedPredictionRef = useRef<ScrollPrediction | null>(null);
 
   // Step entry: hold the card where it is until the target's highlighted rect stops
   // moving (its scroll into view has ended), then place it, sliding from the last step's
   // position. Within a step, autoUpdate keeps it on the target with no slide.
+  // When the step's scrollToTarget said what it would do, there is no hold: the card is
+  // placed at once from where the target will be, and is left there until the scroll and
+  // the slide have ended. Then it is placed once more, with no slide, to correct any error.
   // biome-ignore lint/correctness/useExhaustiveDependencies: stepKey restarts the hold.
   useEffect(() => {
     if (!boundaryEl || !popoverEl) return;
@@ -812,9 +843,9 @@ function PopoverContent({
         ? highlightRect(anchoredSpec, opts)
         : boundaryEl.getBoundingClientRect();
     let lastPlaced: FullWidthPlacement | null = null;
-    const place = (slide: boolean) => {
+    const place = (slide: boolean, target?: PlacementRect) => {
       const result = computeFullWidthPlacement(
-        anchoredSpec ? highlightRect(anchoredSpec, opts) : null,
+        anchoredSpec ? (target ?? highlightRect(anchoredSpec, opts)) : null,
         { height: popoverEl.offsetHeight },
         boundaryEl.getBoundingClientRect(),
         {
@@ -845,26 +876,42 @@ function PopoverContent({
     const prev = fullWidthPlaceRef.current;
     const slide = canSlide && prev != null && prev.stepKey !== stepKey;
     let holding = true;
-    let last = "";
-    let stableFrames = 0;
-    const started = performance.now();
     let frame = 0;
-    const tick = () => {
-      const r = measureTarget();
-      const sig = `${r.top},${r.left},${r.width},${r.height}`;
-      stableFrames = sig === last ? stableFrames + 1 : 0;
-      last = sig;
-      if (
-        stableFrames >= SETTLE_FRAMES ||
-        performance.now() - started > SETTLE_CAP_MS
-      ) {
+    let stopWaiting: (() => void) | null = null;
+    const prediction = store.getSnapshot().scrollPrediction;
+    if (
+      anchoredSpec &&
+      prediction?.stepKey === stepKey &&
+      prediction !== usedPredictionRef.current
+    ) {
+      usedPredictionRef.current = prediction;
+      const { top, left, width, height } = predictedHighlight(prediction);
+      place(slide, { top, left, width, height });
+      stopWaiting = afterTransitions(popoverEl, prediction.duration, () => {
         holding = false;
-        place(slide);
-        return;
-      }
+        place(false);
+      });
+    } else {
+      let last = "";
+      let stableFrames = 0;
+      const started = performance.now();
+      const tick = () => {
+        const r = measureTarget();
+        const sig = `${r.top},${r.left},${r.width},${r.height}`;
+        stableFrames = sig === last ? stableFrames + 1 : 0;
+        last = sig;
+        if (
+          stableFrames >= SETTLE_FRAMES ||
+          performance.now() - started > SETTLE_CAP_MS
+        ) {
+          holding = false;
+          place(slide);
+          return;
+        }
+        frame = requestAnimationFrame(tick);
+      };
       frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
+    }
     const stopFollowing = autoUpdate(
       anchoredSpec ? ringTargetOf(anchoredSpec) : boundaryEl,
       popoverEl,
@@ -887,6 +934,7 @@ function PopoverContent({
     };
     return () => {
       cancelAnimationFrame(frame);
+      stopWaiting?.();
       stopFollowing();
       boundaryObserver?.disconnect();
       placeNowRef.current = null;
@@ -896,6 +944,7 @@ function PopoverContent({
     popoverEl,
     spec,
     stepKey,
+    store,
     fwInset,
     fwGap,
     fwTopPadding,
