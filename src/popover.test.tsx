@@ -17,6 +17,7 @@ import type {
   EngineStep,
   PopoverGroup,
   PopoverSpec,
+  ScrollToTargetContext,
 } from "./types";
 
 vi.mock("./scroll-into-view", () => ({
@@ -535,15 +536,20 @@ describe("Popover", () => {
     expect(scrollToTarget.mock.calls[0][1].smooth).toBe(false);
   });
 
-  it("scrollToTarget's getPopover returns the popover once it has mounted", () => {
+  it("scrollToTarget's getPopover already returns the popover when it is called", () => {
     const anchor = makeAnchorEl();
     const container = makeContainer();
-    const scrollToTarget = vi.fn();
+    let popover: HTMLElement | null = null;
+    const scrollToTarget = vi.fn(
+      (_el: HTMLElement, ctx: ScrollToTargetContext) => {
+        popover = ctx.getPopover();
+      },
+    );
     const step: PopoverSpec = { element: anchor, popover: { title: "T" } };
     const { store } = makeStore(step, { scrollToTarget });
     render(<Popover store={store} popoverIndex={0} container={container} />);
-    const { getPopover } = scrollToTarget.mock.calls[0][1];
-    expect(getPopover()).toBe(screen.getByTestId("coachmarks-popover"));
+    expect(scrollToTarget).toHaveBeenCalledTimes(1);
+    expect(popover).toBe(screen.getByTestId("coachmarks-popover"));
   });
 
   it("viewport-positioned popover has no anchor, renders with fixed positioning", () => {

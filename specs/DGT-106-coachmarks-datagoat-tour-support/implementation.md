@@ -252,7 +252,7 @@ Add "Spotlight", "Block page" (with a click counter on the mock page) and "Perch
 
 **Estimated diff size**: ~25 lines + tests + docs.
 
-**Tests** (`popover.test.tsx`): called once per step entry instead of the default (not on `refresh()`, nor when the reduced-motion setting changes during the step; again on a new step, with the new setting); `smooth` is false with `smoothScroll: false`; `getPopover()` returns the popover once mounted; in a group step it's called once, for the primary's target, with `getPopover()` returning the primary, and the companion isn't scrolled (without the option both still are). The existing scroll tests cover the unchanged default.
+**Tests** (`popover.test.tsx`): called once per step entry instead of the default (not on `refresh()`, nor when the reduced-motion setting changes during the step; again on a new step, with the new setting); `smooth` is false with `smoothScroll: false`; `getPopover()`, called inside the app's function, already returns the popover; in a group step it's called once, for the primary's target, with `getPopover()` returning the primary, and the companion isn't scrolled (without the option both still are). The existing scroll tests cover the unchanged default.
 
 ### Addition - One motion between steps
 
