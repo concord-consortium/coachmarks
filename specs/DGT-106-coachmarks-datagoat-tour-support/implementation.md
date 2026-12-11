@@ -28,7 +28,8 @@ Design rules:
   | `spotlight` | `boolean \| { padding?: number; radius?: number }` | `false` (`true` = `{ padding: 6, radius: 10 }`) |
   | `blockPage` | `boolean` | `false` |
   | `perch` | `ReactNode` | none (drawn only with `spotlight`) |
-  | `scrollToTarget` | `(el, { smooth, getPopover }) => void` | none (the library's own scroll) |
+  | `scrollToTarget` | `(el, { smooth, getPopover }) => { distance, duration } \| void` | none (the library's own scroll) |
+  | `entrance` | `boolean` | `false` (full-width layout only) |
 
   Names are proposals; see Open Questions in [requirements.md](requirements.md).
 - **Theme-agnostic core.** Structure goes in `base.css` with neutral defaults; DataGOAT colors and fonts go only in `styles/datagoat.css`.
@@ -252,3 +253,37 @@ Add "Spotlight", "Block page" (with a click counter on the mock page) and "Perch
 **Estimated diff size**: ~25 lines + tests + docs.
 
 **Tests** (`popover.test.tsx`): called once per step entry instead of the default (not on `refresh()`, nor when the reduced-motion setting changes during the step; again on a new step, with the new setting); `smooth` is false with `smoothScroll: false`; `getPopover()` returns the popover once mounted; in a group step it's called once, for the primary's target, with `getPopover()` returning the primary, and the companion isn't scrolled (without the option both still are). The existing scroll tests cover the unchanged default.
+
+### Addition - One motion between steps
+
+**Summary**: Requested by DGT-107 after recording the DataGOAT tour frame by frame. With an app scroll, the library made two movements: during the scroll the spotlight changed size but its top barely moved, and the card stayed still; only after the scroll did the spotlight glide and the card slide. Two causes: `autoUpdate` measured the target on every scroll frame, and each new `top` restarted the spotlight's CSS transition from its slow start; and the full-width hold kept the card still until the scroll ended. The prototype doesn't measure during the scroll: it places the spotlight and the card where the target will be and starts their transitions and its eased scroll in the same frame. `scrollToTarget` can now return `{ distance, duration }` so the library can do the same.
+
+**Files affected**:
+- `src/types.ts`: `ScrollToTargetResult` (`distance`, `duration`); `scrollToTarget` may return it. The return type keeps `void`, so a function typed `=> void` stays valid.
+- `src/index.ts`: export `ScrollToTargetResult`.
+- `src/engine-state.ts`: `scrollPrediction` in the store: the step key, the distance, the duration, and the target's highlight measured just before the call. `predictedHighlight()` moves that highlight up by the distance.
+- `src/engine.tsx`: step entry clears `scrollPrediction` (full width only), so a return to a step never reuses the last visit's.
+- `src/popover.tsx`: `scrollToTarget` moves to its own effect, which waits for the popover element, so `getPopover()` returns it on the first step too (`FloatingPortal` renders the card one render after the first commit, still before paint). The built-in scroll's effect is unchanged. In full width, the effect measures the highlight, calls the app, and stores the prediction when it returns a finite distance. The card's step-entry effect, when it finds a prediction for its step it hasn't used, skips the hold: it places the card from the predicted rect at once (sliding, as before), ignores `autoUpdate`, the boundary observer and `refresh()` until the scroll and the slide have ended, then places it once more with no slide.
+- `src/outline-ring.tsx`: the spotlight shows the predicted rect while the prediction holds, and keeps measuring underneath. The glide class is on while it holds, since the prediction (a store update) can render before `moving` (component state). When the scroll and the glide have ended, `moving` is cleared and the measured rect shown, in one render, so any correction is instant. The settle timer doesn't run while it holds. The perch takes the shown rect, so it moves with the spotlight.
+- `src/transition-time.ts`: `afterTransitions(el, ms, done)`: waits `ms`, then for the rest of the element's transitions, read at that time (the class that starts them may be added after the call).
+- `README.md`, `requirements.md`: the return value and how it moves.
+
+**Timing**: the defaults already match the prototype: the spotlight's 0.42s and the card's 0.28s, both `cubic-bezier(0.4, 0, 0.2, 1)`; the DataGOAT theme doesn't change them. The app's scroll should take 420ms.
+
+**Tests** (`popover-full-width.test.tsx`): the card and the spotlight get their predicted places in the step-change render, with the slide and glide classes and no hold; a scroll or `refresh()` during the glide doesn't move them; they follow the target again afterwards; a prediction that was off is corrected with no glide; the perch moves with the spotlight; on the first step, `getPopover()` returns the card and the card is placed at once; no glide or slide with `animate: false`; a return to a step doesn't reuse its earlier prediction; returning nothing keeps the hold, and the spotlight follows the scroll; the default layout ignores the return value. `transition-time.test.ts` covers `afterTransitions`.
+
+### Addition - Entrance
+
+**Summary**: Requested by DGT-107. In the prototype, a tour started from the coach card fades in and rises 12px into place, as one piece: the spotlight, its dim and the card. The library showed the first card and spotlight at once, and an app couldn't add the animation with CSS alone: an animation overrides inline styles, so it would run while the card was still hidden and unplaced. The new `entrance` option does it in the library. It is limited to the full-width layout, where the card is placed with `top` / `left`, so the animation can use `transform`. The floating layout places the card with a `transform`.
+
+**Files affected**:
+- `src/types.ts`: `entrance?: boolean`.
+- `src/engine-state.ts`: `entrance` in the store: `"pending"` from `drive()` until the card is first placed, then `"running"` until its animation ends, otherwise null. `entrancePhase()` reads it as null when there is no full-width boundary.
+- `src/engine.tsx`: `drive()` sets `"pending"` when the option is on and the layout is full width; `highlight()` sets null.
+- `src/popover.tsx`: while pending, the card stays hidden (inline `opacity: 0`, as before its first placement) and doesn't slide into its first step. A layout effect sees the card placed for the current step and sets `"running"` (or null under reduced motion or `animate: false`). As a layout effect, the store update renders before the placed card is painted, and the card and the spotlight read the store in the same render, so they start together. The card has `coachmarks-popover--entering` while running. Its `animationend` (from the card itself, not a child) or a fallback timer (1s, or the card's animation plus 50ms when longer) sets null.
+- `src/outline-ring.tsx`: while pending, the spotlight and the perch are hidden (inline `opacity: 0`); while running, both have `coachmarks-outline-ring--entering`. Neither glides while the entrance is pending, so a `moveTo()` before the first placement doesn't make them glide from the first step's target. A step change while it is running glides as usual, and the fade goes on.
+- `src/transition-time.ts`: `animationTimeout()`, like `transitionTimeout()` for CSS animations.
+- `src/styles/base.css`: the `coachmarks-entrance` keyframe and the three entering rules, with `--coachmarks-entrance-duration` (0.42s), `--coachmarks-entrance-easing` (`cubic-bezier(0.2, 0, 0.2, 1)`) and `--coachmarks-entrance-offset` (12px). The reduced-motion classes also set `animation: none`. The DataGOAT theme uses the defaults.
+- `README.md`, `requirements.md`: the option, the classes and the variables.
+
+**Tests** (`popover-full-width.test.tsx`): stepping animation frames by hand, the card, the spotlight and the perch are hidden with no entering class until the card is placed, and get the class and show in the same frame; no slide or glide into the first step; the card keeps its role and focus; the class ends on the card's own `animationend` (not a child's) and by the fallback timer; Next during the entrance glides the spotlight and the perch, slides the card, and lets the fade finish; no entrance on a later step (which still slides and glides), under reduced motion, with `animate: false`, with the option off, for `highlight()`, or in the default layout; `drive()` then `moveTo()` runs it on the step placed first; a second `drive()` runs it again; it works with a `scrollToTarget` prediction. `transition-time.test.ts` covers `animationTimeout()`. jsdom runs every effect before a test reads the DOM, so the tests can't show that the class arrives before paint; that rests on the layout effect.
