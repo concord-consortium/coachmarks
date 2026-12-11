@@ -821,18 +821,34 @@ describe('layout: "full-width" with a scrollToTarget that says what it will do',
     expect(spotTop()).toBe("114px");
   });
 
-  describe("when scrollToTarget returns nothing", () => {
-    it("holds the card until the target stops moving, and the spotlight follows it", async () => {
-      const { engine } = await driveTwo({ scrollToTarget: () => undefined });
-      await next(engine);
-      expect(cardPos().top).toBe("170px");
-      expect(spotTop()).toBe("694px");
-      await scrollTo(500);
-      expect(cardPos().top).toBe("170px");
-      expect(spotTop()).toBe("494px");
-      await settle();
-      expect(cardPos().top).toBe("560px");
-    });
+  describe("when scrollToTarget returns nothing, or not { distance, duration }", () => {
+    const ignored: [string, CreateCoachmarksEngineArgs["scrollToTarget"]][] = [
+      ["nothing", () => undefined],
+      ["no duration", () => ({ distance: 400 })],
+      [
+        "a duration that isn't a number",
+        () => ({ distance: 400, duration: Number.NaN }),
+      ],
+      [
+        "a distance that isn't a number",
+        () => ({ distance: Number.NaN, duration: 200 }),
+      ],
+      ["a number", () => 400],
+    ];
+    it.each(ignored)(
+      "holds the card until the target stops moving, and the spotlight follows it (%s)",
+      async (_name, scrollToTarget) => {
+        const { engine } = await driveTwo({ scrollToTarget });
+        await next(engine);
+        expect(cardPos().top).toBe("170px");
+        expect(spotTop()).toBe("694px");
+        await scrollTo(500);
+        expect(cardPos().top).toBe("170px");
+        expect(spotTop()).toBe("494px");
+        await settle();
+        expect(cardPos().top).toBe("560px");
+      },
+    );
   });
 
   describe("in the default layout", () => {

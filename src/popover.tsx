@@ -780,11 +780,18 @@ function PopoverContent({
       smooth: (opts.smoothScroll ?? true) && !prefersReducedMotion,
       getPopover: () => popoverElRef.current,
     });
-    if (before && result && Number.isFinite(result.distance)) {
+    // A return that isn't `{ distance, duration }` with both finite is ignored: the `=> void`
+    // type lets any value through.
+    if (
+      before &&
+      result &&
+      Number.isFinite(result.distance) &&
+      Number.isFinite(result.duration)
+    ) {
       const prediction: ScrollPrediction = {
         stepKey,
         distance: result.distance,
-        duration: Math.max(0, result.duration) || 0,
+        duration: Math.max(0, result.duration),
         before,
       };
       store.setState((prev) => ({ ...prev, scrollPrediction: prediction }));
