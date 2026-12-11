@@ -254,12 +254,18 @@ export interface EngineOptions {
    *  and don't follow the target again until the scroll and their glides have ended. Return
    *  nothing, and a step's card instead waits for its target to stop moving (up to 1s)
    *  before it is placed, so the scroll should finish within that time. Other layouts ignore
-   *  the return value. */
-  scrollToTarget?: (
-    el: HTMLElement,
-    ctx: ScrollToTargetContext,
-    // biome-ignore lint/suspicious/noConfusingVoidType: keeps functions typed `=> void` valid.
-  ) => ScrollToTargetResult | undefined | void;
+   *  the return value. In any layout, a return value that isn't `{ distance, duration }` is
+   *  ignored. */
+  scrollToTarget?:
+    | ((el: HTMLElement, ctx: ScrollToTargetContext) => void)
+    // Two function types, not one returning `ScrollToTargetResult | void`: only a function
+    // type whose return type is exactly `void` accepts a callback that returns something
+    // else (e.g. `el => (box.scrollTop = el.offsetTop)`), so callbacks written for the
+    // earlier `=> void` type stay valid.
+    | ((
+        el: HTMLElement,
+        ctx: ScrollToTargetContext,
+      ) => ScrollToTargetResult | undefined);
   popoverOffset?: number;
   progressText?: string;
   nextBtnText?: string;
