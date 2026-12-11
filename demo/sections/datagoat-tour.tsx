@@ -73,6 +73,7 @@ export function DataGoatTourSection() {
   const [spotlight, setSpotlight] = useState(true);
   const [blockPage, setBlockPage] = useState(true);
   const [perch, setPerch] = useState(true);
+  const [entrance, setEntrance] = useState(true);
   const [pageClicks, setPageClicks] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -119,6 +120,7 @@ export function DataGoatTourSection() {
       spotlight,
       blockPage,
       perch: perch ? <PerchPlaceholder /> : undefined,
+      entrance,
       onPreviousFromFirstStep: () => {
         engine.destroy();
         setMessage("Back to the help card (onPreviousFromFirstStep).");
@@ -270,6 +272,14 @@ export function DataGoatTourSection() {
             onChange={(e) => setPerch(e.target.checked)}
           />
           Perch (needs Spotlight)
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={entrance}
+            onChange={(e) => setEntrance(e.target.checked)}
+          />
+          Entrance (needs Full width)
         </label>
       </div>
       <p className="dg-message" aria-live="polite">

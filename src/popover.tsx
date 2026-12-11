@@ -16,18 +16,30 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
-import { type EngineLiveState, dismissBehaviorOf } from "./engine-state";
+import {
+  type EngineLiveState,
+  type ScrollPrediction,
+  dismissBehaviorOf,
+  entrancePhase,
+  predictedHighlight,
+} from "./engine-state";
 import {
   FULL_WIDTH_DEFAULTS,
   type FullWidthPlacement,
+  type PlacementRect,
   computeFullWidthPlacement,
 } from "./full-width-placement";
-import { highlightRect, ringTargetOf } from "./highlight-rect";
+import {
+  highlightRect,
+  measureHighlight,
+  ringTargetOf,
+} from "./highlight-rect";
 import { CloseIcon } from "./icons/close";
 import { markdownToPlainText, renderMarkdown } from "./markdown";
 import {
@@ -38,7 +50,11 @@ import {
 import { renderProgressText } from "./progress-text";
 import { scrollTargetIntoView } from "./scroll-into-view";
 import { type Store, useStore } from "./store";
-import { transitionTimeout } from "./transition-time";
+import {
+  afterTransitions,
+  animationTimeout,
+  transitionTimeout,
+} from "./transition-time";
 import type {
   AnchoredPopover,
   EngineOptions,
@@ -69,6 +85,9 @@ const SETTLE_CAP_MS = 1000;
 // Fallback for removing the sliding class when no transitionend arrives (e.g. the card
 // didn't move). A longer slide set by the app waits for that slide instead.
 const SLIDE_CLEAR_MS = 1000;
+/** Ends the entrance if its animationend never comes (e.g. no theme CSS is loaded). A
+ *  longer animation set by the app waits for that animation instead. */
+const ENTRANCE_CLEAR_MS = 1000;
 
 // The live region empties this long after it fills, so browsing the dialog doesn't find its text twice.
 const ANNOUNCEMENT_LIFETIME_MS = 5000;
@@ -363,7 +382,7 @@ function PopoverContent({
 
   const arrowRef = useRef<SVGSVGElement>(null);
   const [popoverEl, setPopoverEl] = useState<HTMLElement | null>(null);
-  // Read lazily by a consumer's scrollToTarget (the element may mount after the scroll starts).
+  // Read lazily by a consumer's scrollToTarget.
   const popoverElRef = useRef<HTMLElement | null>(null);
   popoverElRef.current = popoverEl;
   const titleId = useId();
@@ -730,31 +749,54 @@ function PopoverContent({
   // shouldn't replay the scroll. `spec` and `opts.smoothScroll` are read fresh at
   // effect time but only `activeIndex` / `prefersReducedMotion` retrigger.
   const prefersReducedMotion = useReducedMotion();
-  // The step scrollToTarget was last called for. A change in the reduced-motion setting
-  // re-runs this effect within the step; the app's scroll isn't repeated for it.
-  const scrolledToTargetFor = useRef<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only retrigger on step change.
   useEffect(() => {
-    if (!anchored) return;
+    if (!anchored || opts.scrollToTarget) return;
     const target = (spec as AnchoredPopover).element;
-    if (opts.scrollToTarget) {
-      // Only the primary popover calls it, once per step, for the step's main target.
-      // Companion popovers aren't scrolled into view when the app does the scrolling.
-      if (isPrimary && scrolledToTargetFor.current !== stepKey) {
-        scrolledToTargetFor.current = stepKey;
-        opts.scrollToTarget(target, {
-          smooth: (opts.smoothScroll ?? true) && !prefersReducedMotion,
-          getPopover: () => popoverElRef.current,
-        });
-      }
-      return;
-    }
     scrollTargetIntoView(
       target,
       opts.smoothScroll ?? true,
       prefersReducedMotion,
     );
   }, [activeIndex, prefersReducedMotion, seqId]);
+
+  // The step `scrollToTarget` was last called for. A change in the reduced-motion setting
+  // re-runs the effect below within the step; the app's scroll isn't repeated for it.
+  const scrolledToTargetFor = useRef<string | null>(null);
+  // The app's own scroll (`scrollToTarget`), in place of the one above. Only the primary
+  // popover calls it, once per step, for the step's main target; companion popovers aren't
+  // scrolled into view. It waits for the popover element, so getPopover() returns it: on
+  // the first step that comes one render later, still before the step is painted.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only retrigger on step change, or once the popover exists.
+  useEffect(() => {
+    if (!anchored || !opts.scrollToTarget || !isPrimary || !popoverEl) return;
+    if (scrolledToTargetFor.current === stepKey) return;
+    scrolledToTargetFor.current = stepKey;
+    // Full width: measured before the call, since the app may scroll at once.
+    const before = fullWidth
+      ? measureHighlight(spec as AnchoredPopover, opts, true)
+      : null;
+    const result = opts.scrollToTarget((spec as AnchoredPopover).element, {
+      smooth: (opts.smoothScroll ?? true) && !prefersReducedMotion,
+      getPopover: () => popoverElRef.current,
+    });
+    // A return that isn't `{ distance, duration }` with both finite is ignored: the `=> void`
+    // type lets any value through.
+    if (
+      before &&
+      result &&
+      Number.isFinite(result.distance) &&
+      Number.isFinite(result.duration)
+    ) {
+      const prediction: ScrollPrediction = {
+        stepKey,
+        distance: result.distance,
+        duration: Math.max(0, result.duration),
+        before,
+      };
+      store.setState((prev) => ({ ...prev, scrollPrediction: prediction }));
+    }
+  }, [activeIndex, prefersReducedMotion, seqId, popoverEl]);
 
   // refresh() consumption — re-run floating-ui positioning.
   useEffect(() => {
@@ -799,10 +841,15 @@ function PopoverContent({
   const canSlide = !prefersReducedMotion && opts.animate !== false;
   // Re-places the card at once, once the step's hold is over; refresh() calls it.
   const placeNowRef = useRef<(() => void) | null>(null);
+  // The scroll prediction the card was last placed from, so it is used only once.
+  const usedPredictionRef = useRef<ScrollPrediction | null>(null);
 
   // Step entry: hold the card where it is until the target's highlighted rect stops
   // moving (its scroll into view has ended), then place it, sliding from the last step's
   // position. Within a step, autoUpdate keeps it on the target with no slide.
+  // When the step's scrollToTarget said what it would do, there is no hold: the card is
+  // placed at once from where the target will be, and is left there until the scroll and
+  // the slide have ended. Then it is placed once more, with no slide, to correct any error.
   // biome-ignore lint/correctness/useExhaustiveDependencies: stepKey restarts the hold.
   useEffect(() => {
     if (!boundaryEl || !popoverEl) return;
@@ -812,9 +859,9 @@ function PopoverContent({
         ? highlightRect(anchoredSpec, opts)
         : boundaryEl.getBoundingClientRect();
     let lastPlaced: FullWidthPlacement | null = null;
-    const place = (slide: boolean) => {
+    const place = (slide: boolean, target?: PlacementRect) => {
       const result = computeFullWidthPlacement(
-        anchoredSpec ? highlightRect(anchoredSpec, opts) : null,
+        anchoredSpec ? (target ?? highlightRect(anchoredSpec, opts)) : null,
         { height: popoverEl.offsetHeight },
         boundaryEl.getBoundingClientRect(),
         {
@@ -843,28 +890,49 @@ function PopoverContent({
     };
 
     const prev = fullWidthPlaceRef.current;
-    const slide = canSlide && prev != null && prev.stepKey !== stepKey;
+    // The tour's first placed step fades in instead (see `entrance`). A slide from the last
+    // tour (drive() again during it) ends here: the card can stay mounted across drive().
+    const entering = entrancePhase(store.getSnapshot()) === "pending";
+    if (entering) setSliding(false);
+    const slide =
+      canSlide && prev != null && prev.stepKey !== stepKey && !entering;
     let holding = true;
-    let last = "";
-    let stableFrames = 0;
-    const started = performance.now();
     let frame = 0;
-    const tick = () => {
-      const r = measureTarget();
-      const sig = `${r.top},${r.left},${r.width},${r.height}`;
-      stableFrames = sig === last ? stableFrames + 1 : 0;
-      last = sig;
-      if (
-        stableFrames >= SETTLE_FRAMES ||
-        performance.now() - started > SETTLE_CAP_MS
-      ) {
+    let stopWaiting: (() => void) | null = null;
+    const prediction = store.getSnapshot().scrollPrediction;
+    if (
+      anchoredSpec &&
+      prediction?.stepKey === stepKey &&
+      prediction !== usedPredictionRef.current
+    ) {
+      usedPredictionRef.current = prediction;
+      const { top, left, width, height } = predictedHighlight(prediction);
+      place(slide, { top, left, width, height });
+      stopWaiting = afterTransitions(popoverEl, prediction.duration, () => {
         holding = false;
-        place(slide);
-        return;
-      }
+        place(false);
+      });
+    } else {
+      let last = "";
+      let stableFrames = 0;
+      const started = performance.now();
+      const tick = () => {
+        const r = measureTarget();
+        const sig = `${r.top},${r.left},${r.width},${r.height}`;
+        stableFrames = sig === last ? stableFrames + 1 : 0;
+        last = sig;
+        if (
+          stableFrames >= SETTLE_FRAMES ||
+          performance.now() - started > SETTLE_CAP_MS
+        ) {
+          holding = false;
+          place(slide);
+          return;
+        }
+        frame = requestAnimationFrame(tick);
+      };
       frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
+    }
     const stopFollowing = autoUpdate(
       anchoredSpec ? ringTargetOf(anchoredSpec) : boundaryEl,
       popoverEl,
@@ -887,6 +955,7 @@ function PopoverContent({
     };
     return () => {
       cancelAnimationFrame(frame);
+      stopWaiting?.();
       stopFollowing();
       boundaryObserver?.disconnect();
       placeNowRef.current = null;
@@ -896,6 +965,7 @@ function PopoverContent({
     popoverEl,
     spec,
     stepKey,
+    store,
     fwInset,
     fwGap,
     fwTopPadding,
@@ -919,6 +989,54 @@ function PopoverContent({
     );
     return () => window.clearTimeout(t);
   }, [sliding, popoverEl]);
+
+  // `entrance`: the card and the spotlight are hidden while it's "pending". Once the card
+  // is placed for the current step, it starts: a layout effect, so the store update renders
+  // (the card's and the spotlight's entering class, in one render) before the placed card
+  // is painted. Under reduced motion or `animate: false` they just appear.
+  const entrance = useStore(store, (s) =>
+    isPrimary ? entrancePhase(s) : null,
+  );
+
+  useLayoutEffect(() => {
+    if (entrance !== "pending" || fullWidthPlacedFor !== stepKey) return;
+    store.setState((prev) => ({
+      ...prev,
+      entrance: canSlide ? "running" : null,
+    }));
+  }, [entrance, fullWidthPlacedFor, stepKey, canSlide, store]);
+
+  // With no boundary, the step falls back to the default layout and shows at once, with no
+  // entrance. Once a fallback card is shown, it ends any stored entrance: a "pending" one is
+  // used up, and a "running" one (Next during the fade) has lost its card, its timer and
+  // its animationend. Either way, a later step with a boundary doesn't fade in. An entrance
+  // stays pending until a card is shown, so a moveTo() before then still gets it.
+  const storedEntrance = useStore(store, (s) =>
+    isPrimary ? (s.entrance ?? null) : null,
+  );
+  const fallbackShown = !fullWidth && (!floated || isPositioned);
+  useEffect(() => {
+    if (storedEntrance == null || !fallbackShown) return;
+    store.setState((prev) =>
+      prev.entrance != null ? { ...prev, entrance: null } : prev,
+    );
+  }, [storedEntrance, fallbackShown, store]);
+
+  const endEntrance = useCallback(() => {
+    store.setState((prev) =>
+      prev.entrance === "running" ? { ...prev, entrance: null } : prev,
+    );
+  }, [store]);
+
+  // The entrance ends on the card's animationend; this catches one that never ran.
+  useEffect(() => {
+    if (entrance !== "running") return;
+    const t = window.setTimeout(
+      endEntrance,
+      animationTimeout(popoverEl, ENTRANCE_CLEAR_MS),
+    );
+    return () => window.clearTimeout(t);
+  }, [entrance, popoverEl, endEntrance]);
 
   // Fire onHighlightStarted once per step entry, after the popover has mounted
   // and (for anchored steps) floating-ui has computed its first position. Only
@@ -1027,6 +1145,7 @@ function PopoverContent({
     draggable && "coachmarks-popover--draggable",
     isDragging && "coachmarks-popover--dragging",
     sliding && "coachmarks-popover--sliding",
+    entrance === "running" && "coachmarks-popover--entering",
     (prefersReducedMotion || animationsDisabled) &&
       "coachmarks-popover--reduced-motion",
   );
@@ -1074,8 +1193,9 @@ function PopoverContent({
     inlineStyles.width = widthOverride;
     inlineStyles.maxWidth = widthOverride;
   }
-  // Full width beats `popover.width` and the theme's max width. Hidden until first placed;
-  // after that, a new step shows at the last position until it's placed.
+  // Full width beats `popover.width` and the theme's max width. Hidden until first placed
+  // (and while an entrance is pending); after that, a new step shows at the last position
+  // until it's placed.
   let fullWidthArrow: { side: "top" | "bottom"; offset: number } | null = null;
   if (fullWidth) {
     const placed = fullWidthPlace?.result;
@@ -1085,7 +1205,9 @@ function PopoverContent({
       left: placed?.x ?? 0,
       width: fullWidthCardWidth ?? undefined,
       maxWidth: fullWidthCardWidth ?? undefined,
-      ...(placed ? null : { opacity: 0, pointerEvents: "none" }),
+      ...(placed && entrance !== "pending"
+        ? null
+        : { opacity: 0, pointerEvents: "none" }),
     };
     // The arrow is on the card's top edge when it's below the target, its bottom edge when
     // it's above or pinned. ViewportArrow offsets from the padding box's center; arrowX is
@@ -1143,6 +1265,13 @@ function PopoverContent({
           sliding
             ? (e) => {
                 if (e.target === e.currentTarget) setSliding(false);
+              }
+            : undefined
+        }
+        onAnimationEnd={
+          entrance === "running"
+            ? (e) => {
+                if (e.target === e.currentTarget) endEntrance();
               }
             : undefined
         }

@@ -56,6 +56,28 @@
   );
 }
 
+/* entrance — when a tour starts, its first card and spotlight (with the dim and the perch)
+ * fade in and rise into place together. The classes are set only for that animation. Only
+ * the full-width layout uses it: there the card is placed with top / left, so `transform`
+ * is free. */
+@keyframes coachmarks-entrance {
+  from {
+    opacity: 0;
+    transform: translateY(var(--coachmarks-entrance-offset, 12px));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.coachmarks-popover.coachmarks-popover--entering,
+.coachmarks-outline-ring--spotlight.coachmarks-outline-ring--entering,
+.coachmarks-spotlight-perch.coachmarks-outline-ring--entering {
+  animation: coachmarks-entrance var(--coachmarks-entrance-duration, 0.42s)
+    var(--coachmarks-entrance-easing, cubic-bezier(0.2, 0, 0.2, 1)) both;
+}
+
 /* Selectors below stack two classes so theme stylesheets that set `transition`
  * on `.coachmarks-popover` (same specificity, loaded later) can't override the
  * reduced-motion / dragging escape hatches by source order. */
@@ -67,6 +89,7 @@
 
 .coachmarks-popover.coachmarks-popover--reduced-motion {
   transition: none;
+  animation: none;
 }
 
 .coachmarks-popover-description {
@@ -231,6 +254,7 @@
 
 .coachmarks-outline-ring--spotlight.coachmarks-outline-ring--reduced-motion {
   transition: none;
+  animation: none;
 }
 
 /* perch — a zero-height strip on the spotlight's top edge, between its rounded corners.
@@ -272,4 +296,5 @@
 
 .coachmarks-spotlight-perch.coachmarks-outline-ring--reduced-motion {
   transition: none;
+  animation: none;
 }

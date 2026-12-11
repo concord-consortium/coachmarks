@@ -187,6 +187,7 @@ const engine = createCoachmarksEngine({
   spotlight: true,
   blockPage: true,
   perch: <Goat />,
+  entrance: true,
   onCancelRequested: () => engine.destroy(),
 });
 
@@ -215,13 +216,24 @@ engine.drive([
   step with no target is centered in the boundary with no arrow. The card follows
   scrolling and resizing, but stays inside the boundary when its target scrolls out of
   it, so its buttons stay usable. It slides from step to step once the next target has scrolled
-  into view. Dragging is off. If `boundary` is missing or returns null, the tour uses the
+  into view, or, when `scrollToTarget` returns the scroll it will do, at the same time as
+  that scroll. Dragging is off. If `boundary` is missing or returns null, the tour uses the
   default layout and warns once. Companion popovers keep the default layout. If the
   boundary contains a sticky heading, set `topPadding` to keep the card below it.
 - **Spotlight** (`spotlight`): the primary popover's outline ring becomes a spotlight,
   `padding` px outside the target with a `radius` px corner, dimming the whole window
   around it. It glides between steps. It's drawn even with `showOutlineRing: false`. A
   step with no target has no spotlight and no dim.
+- **Entrance** (`entrance`, full-width layout only): when `drive()` starts the tour, the
+  first card and the spotlight (with its dim and perch) fade in and rise into place
+  together. They stay hidden until the card is placed, then all of them start in the same
+  frame, with the classes `coachmarks-popover--entering` (the card) and
+  `coachmarks-outline-ring--entering` (the spotlight and the perch). The classes are
+  removed when the card's animation ends. If `moveTo()` is called before the first card
+  is placed (`drive(steps)` then `moveTo(i)` at once), the entrance runs on that step.
+  Later steps, `highlight()`, `prefers-reduced-motion: reduce` and `animate: false` show
+  no entrance; the first step then just appears. To skip it for one tour (for example,
+  when a paused tour resumes), make that engine with `entrance: false`.
 - **`ringRect`** (per step): receives the measured highlight (the spotlight's padded
   rect, or the plain ring's outset rect) and returns the rect and optional `radius` to
   draw. The full-width card keeps clear of it.
@@ -248,10 +260,36 @@ engine.drive([
   popover's target. In a group step, companion popovers are **not** scrolled into view
   when this is set; without it, each popover's target is. `smooth` is
   false when `smoothScroll` is false or the user prefers reduced motion. `getPopover()`
-  returns the primary popover element (null on the first step until it mounts; read it a
-  frame later), so you can allow for the card's height. The full-width card waits for the
-  target to stop moving, up to 1 second, before it is placed, so finish the scroll within
-  that time.
+  returns the primary popover element, already showing the step's content, so you can
+  allow for the card's height.
+
+  With `layout: "full-width"`, return `{ distance, duration }` to say what your scroll will
+  do: `distance` is how far the target will move up the screen in px (negative for down; 0
+  for a target the scroll doesn't move, such as one in sticky chrome), and `duration` is how
+  long the scroll takes in ms (0 for an instant scroll). Measure the distance before you
+  scroll. The spotlight, the perch and the card then move to where the target will be in
+  the same frame, alongside your scroll, and don't follow the target until the scroll and
+  their own glides have ended. Then they are measured once and corrected, with no glide, if
+  the prediction was off. For the three to finish together, give the scroll the
+  spotlight's duration (`--coachmarks-spotlight-duration`, 0.42s by default).
+
+  The card and the spotlight each start to follow the target again when their own motion
+  ends. If the spotlight's glide is longer than your scroll, the card starts first: until
+  the glide ends, a scroll or `refresh()` moves the card but not the spotlight, and a
+  wrong prediction is corrected on the card first. Keep `duration` at least as long as
+  `--coachmarks-spotlight-duration` and `--coachmarks-card-slide-duration` to avoid this.
+
+  ```ts
+  scrollToTarget: (el, { smooth }) => {
+    const distance = howFarToScroll(el); // px; positive scrolls the content up
+    scrollColumnBy(distance, smooth ? 420 : 0);
+    return { distance, duration: smooth ? 420 : 0 };
+  },
+  ```
+
+  Return nothing, and the full-width card instead waits for the target to stop moving, up
+  to 1 second, before it is placed, so finish the scroll within that time. Other layouts
+  ignore the return value.
 - **Perch** (`perch`, with `spotlight`): your element stands on the spotlight's top edge,
   centered along its straight part, and moves with it. It is drawn over the card where
   they overlap, and is `inert` and `aria-hidden`: nothing in it can take focus, clicks or
@@ -296,8 +334,13 @@ Other useful variables:
   `cubic-bezier(0.4, 0, 0.2, 1)`) — the spotlight's (and perch's) glide between steps.
 - `--coachmarks-card-slide-duration` / `--coachmarks-card-slide-easing` (default `0.28s`
   / `cubic-bezier(0.4, 0, 0.2, 1)`) — the full-width card's slide between steps.
+- `--coachmarks-entrance-duration` / `--coachmarks-entrance-easing` /
+  `--coachmarks-entrance-offset` (default `0.42s` / `cubic-bezier(0.2, 0, 0.2, 1)` /
+  `12px`) — the `entrance` fade-in: how long it takes, its easing, and how far below
+  their place the card and the spotlight start.
 
-Durations longer than the defaults are fine: the glide and the slide run to the end. None
+Durations longer than the defaults are fine: the glide, the slide and the entrance run to
+the end. None
 of the motion runs under `prefers-reduced-motion: reduce` or `animate: false`.
 
 ### DataGOAT theme
@@ -354,11 +397,12 @@ Returns an `EngineHandle`. All options are optional.
 - `fullWidth?: { inset?, gap?, topPadding? }` — full-width spacing in px. Default `{ inset: 12, gap: 14, topPadding: 10 }`.
 - `spotlight?: boolean | { padding?, radius? }` — turn the primary ring into a spotlight that dims the page. Default `false`; `true` is `{ padding: 6, radius: 10 }`.
 - `blockPage?: boolean` — make the page outside the tour `inert` until `destroy()`, and keep focus inside the tour. Default `false`.
+- `entrance?: boolean` — with `layout: "full-width"`, fade the first step's card and spotlight in when `drive()` starts a tour. Default `false`. See [Full-width tours with a spotlight](#full-width-tours-with-a-spotlight).
 - `allowKeyboardControl?: boolean` — Arrow/Escape keyboard navigation. Default `true`. Keys pressed with Alt, Ctrl, Meta or Shift are left to the browser and the focused widget (e.g. browser Back, or word-wise caret moves).
 - `allowClose?: boolean` — allow close via button or Escape. Default `true`.
 - `animate?: boolean` — `false` disables popover animations.
 - `smoothScroll?: boolean` — smooth `scrollIntoView`. Default `true`. Forced to `auto` under `prefers-reduced-motion: reduce`.
-- `scrollToTarget?: (el, { smooth, getPopover }) => void` — replace the step-entry scroll with your own. Called for the primary popover's target only; companion popovers in a group step aren't scrolled when it's set. See [Full-width tours with a spotlight](#full-width-tours-with-a-spotlight).
+- `scrollToTarget?: (el, { smooth, getPopover }) => { distance, duration } | void` — replace the step-entry scroll with your own. Called for the primary popover's target only; companion popovers in a group step aren't scrolled when it's set. With `layout: "full-width"`, return the scroll you are about to do, so the spotlight and the card move with it. See [Full-width tours with a spotlight](#full-width-tours-with-a-spotlight).
 - `popoverOffset?: number` — distance (px) between anchor and popover. Default `10`.
 - `draggable?: boolean` — allow pointer drag on anchored popovers. Default `true`. A draggable popover sets `touch-action: none`, so a pan or pinch-zoom that starts on it drags the popover instead.
 

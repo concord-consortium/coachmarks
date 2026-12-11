@@ -156,7 +156,9 @@ export function createCoachmarksEngine(
     const fullWidthBoundary = resolveBoundary();
     store.setState((prev) => ({
       ...prev,
-      ...(options.layout === "full-width" ? { fullWidthBoundary } : null),
+      ...(options.layout === "full-width"
+        ? { fullWidthBoundary, scrollPrediction: null }
+        : null),
       activeIndex: index,
       currentStep: step,
       currentPopovers: popovers,
@@ -431,6 +433,11 @@ export function createCoachmarksEngine(
         ...prev,
         kind: "tour",
         steps,
+        // The tour's first placed step fades in (see `entrance`).
+        entrance:
+          options.entrance && options.layout === "full-width"
+            ? "pending"
+            : null,
         activeIndex: 0,
         active: false,
         currentStep: null,
@@ -465,6 +472,7 @@ export function createCoachmarksEngine(
         ...prev,
         kind: "highlight",
         steps: [step],
+        entrance: null,
         activeIndex: 0,
         active: false,
         currentStep: null,

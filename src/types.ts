@@ -150,8 +150,20 @@ export interface ScrollToTargetContext {
   /** Whether to animate the scroll: false when `smoothScroll` is false or the user
    *  prefers reduced motion. */
   smooth: boolean;
-  /** The primary popover element, or null if it hasn't mounted yet. */
+  /** The primary popover element. It is in the page, with the step's content, by the time
+   *  `scrollToTarget` is called. */
   getPopover: () => HTMLElement | null;
+}
+
+/** What `EngineOptions.scrollToTarget` may return: the scroll it is about to do. With
+ *  `layout: "full-width"`, the spotlight and the card then move straight to where the target
+ *  will be, at the same time as the scroll, instead of following it. */
+export interface ScrollToTargetResult {
+  /** How far the target will move up the screen, in px (down if negative): the scroll
+   *  distance for a target inside the scrolling area, 0 for one the scroll doesn't move. */
+  distance: number;
+  /** How long the scroll takes, in ms. 0 for a scroll that is instant or not done. */
+  duration: number;
 }
 
 export interface EngineOptions {
@@ -204,6 +216,11 @@ export interface EngineOptions {
    *  outside it and moves smoothly from step to step. Drawn even when `showOutlineRing`
    *  is false. `true` is `{ padding: 6, radius: 10 }`. Default false. */
   spotlight?: boolean | SpotlightOptions;
+  /** `layout: "full-width"` only: when `drive()` starts a tour, the first step's card and
+   *  spotlight (with its dim and perch) fade in and rise into place together, once the card
+   *  is placed. They are hidden until then. Later steps, `highlight()`, reduced motion and
+   *  `animate: false` show no entrance. Other layouts ignore it. Default false. */
+  entrance?: boolean;
   /** Make the rest of the page `inert` (no clicks, no focus, hidden from assistive
    *  technology) from the first step until `destroy()`. A step that shows a single
    *  popover is then announced as a modal dialog, unless another blocking engine is open
@@ -230,11 +247,23 @@ export interface EngineOptions {
    *  either way. In a group step, companion popovers are not scrolled into view when this
    *  is set (without it, each popover's target is). `ctx.smooth` is false
    *  when `smoothScroll` is false or the user prefers reduced motion. `ctx.getPopover()`
-   *  returns the primary popover element, or null before it exists (on the first step, read
-   *  it a frame later), e.g. to allow for the card's height. With `layout: "full-width"`, a
-   *  step's card waits for its target to stop moving (up to 1s) before it is placed, so a
-   *  custom scroll should finish within that time. */
-  scrollToTarget?: (el: HTMLElement, ctx: ScrollToTargetContext) => void;
+   *  returns the primary popover element, e.g. to allow for the card's height.
+   *
+   *  With `layout: "full-width"`, return `{ distance, duration }` to say what the scroll will
+   *  do: the spotlight and the card then move to where the target will be in the same frame,
+   *  and don't follow the target again until the scroll and their glides have ended. Return
+   *  nothing, and a step's card instead waits for its target to stop moving (up to 1s)
+   *  before it is placed, so the scroll should finish within that time. Other layouts ignore
+   *  the return value. In any layout, a return value that isn't `{ distance, duration }` is
+   *  ignored. */
+  scrollToTarget?:
+    | ((el: HTMLElement, ctx: ScrollToTargetContext) => void)
+    // Two function types: only one whose return type is exactly `void` accepts a callback
+    // that returns something else (e.g. `el => (box.scrollTop = el.offsetTop)`).
+    | ((
+        el: HTMLElement,
+        ctx: ScrollToTargetContext,
+      ) => ScrollToTargetResult | undefined);
   popoverOffset?: number;
   progressText?: string;
   nextBtnText?: string;
