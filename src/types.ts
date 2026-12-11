@@ -258,10 +258,8 @@ export interface EngineOptions {
    *  ignored. */
   scrollToTarget?:
     | ((el: HTMLElement, ctx: ScrollToTargetContext) => void)
-    // Two function types, not one returning `ScrollToTargetResult | void`: only a function
-    // type whose return type is exactly `void` accepts a callback that returns something
-    // else (e.g. `el => (box.scrollTop = el.offsetTop)`), so callbacks written for the
-    // earlier `=> void` type stay valid.
+    // Two function types: only one whose return type is exactly `void` accepts a callback
+    // that returns something else (e.g. `el => (box.scrollTop = el.offsetTop)`).
     | ((
         el: HTMLElement,
         ctx: ScrollToTargetContext,

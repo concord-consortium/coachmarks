@@ -760,13 +760,13 @@ function PopoverContent({
     );
   }, [activeIndex, prefersReducedMotion, seqId]);
 
+  // The step `scrollToTarget` was last called for. A change in the reduced-motion setting
+  // re-runs the effect below within the step; the app's scroll isn't repeated for it.
+  const scrolledToTargetFor = useRef<string | null>(null);
   // The app's own scroll (`scrollToTarget`), in place of the one above. Only the primary
   // popover calls it, once per step, for the step's main target; companion popovers aren't
   // scrolled into view. It waits for the popover element, so getPopover() returns it: on
   // the first step that comes one render later, still before the step is painted.
-  // The step it was last called for. A change in the reduced-motion setting re-runs this
-  // effect within the step; the app's scroll isn't repeated for it.
-  const scrolledToTargetFor = useRef<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only retrigger on step change, or once the popover exists.
   useEffect(() => {
     if (!anchored || !opts.scrollToTarget || !isPrimary || !popoverEl) return;

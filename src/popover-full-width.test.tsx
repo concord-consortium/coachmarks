@@ -859,8 +859,8 @@ describe('layout: "full-width" with a scrollToTarget that says what it will do',
 });
 
 describe('layout: "full-width" with entrance', () => {
-  // a1's card goes below it at 120 + 30 + 14 = 164 (no spotlight padding: the ring isn't a
-  // spotlight in these tests unless `spotlight` is set; with it, 170).
+  // a1's card goes below its spotlight at 120 + 30 + 6 + 14 = 170; a2's at
+  // 400 + 40 + 6 + 14 = 460.
   const spot = () =>
     document.querySelector<HTMLElement>(".coachmarks-outline-ring--spotlight");
   const cardEntering = () =>

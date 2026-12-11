@@ -245,9 +245,9 @@ Add "Spotlight", "Block page" (with a click counter on the mock page) and "Perch
 **Summary**: Requested by DGT-107 after Phase 4 was done. An optional `scrollToTarget` replaces the library's step-entry `scrollTargetIntoView` call, so DataGOAT can port the prototype's `scrollDeltaFor`. The full-width hold already waits for any target movement to stop (3 stable frames, up to 1s), so an app-driven scroll needs no other change; the prototype's eased scroll takes 0.42s.
 
 **Files affected**:
-- `src/types.ts`: `scrollToTarget?: (el: HTMLElement, ctx: ScrollToTargetContext) => void` on `EngineOptions`; the `ScrollToTargetContext` type (`smooth`, `getPopover`).
+- `src/types.ts`: `scrollToTarget` on `EngineOptions`, called with the target and a `ScrollToTargetContext` (`smooth`, `getPopover`); the context type. Its return value came later (see "Addition - One motion between steps").
 - `src/index.ts`: export `ScrollToTargetContext`.
-- `src/popover.tsx`: the step-entry scroll effect calls `opts.scrollToTarget` when set, otherwise `scrollTargetIntoView` as before. Only the primary popover calls it, so it runs once per step and `getPopover` returns the primary; companion popovers don't scroll when it's set. `getPopover` reads a ref, because the popover may mount after the scroll starts. The effect also re-runs when the reduced-motion setting changes (unchanged for the built-in scroll); a ref holding the step key of the last call keeps `scrollToTarget` to one call per step.
+- `src/popover.tsx`: when `opts.scrollToTarget` is set, the step-entry scroll effect skips `scrollTargetIntoView`, and a separate effect calls `scrollToTarget` instead. Only the primary popover calls it, so it runs once per step and `getPopover` returns the primary; companion popovers don't scroll when it's set. The effect waits for the popover element, so `getPopover()` returns it when the app's function is called, on the first step too (see "Addition - One motion between steps"). It also re-runs when the reduced-motion setting changes; a ref holding the step key of the last call keeps `scrollToTarget` to one call per step.
 - `README.md`: the option, in the Behavior list and the full-width section.
 
 **Estimated diff size**: ~25 lines + tests + docs.

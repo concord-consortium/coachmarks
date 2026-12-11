@@ -112,10 +112,8 @@ function OutlineRing({
   const reducedMotion = prefersReducedMotion || opts.animate === false;
   const [moving, setMoving] = useState(false);
   const settleTimer = useRef<number | undefined>(undefined);
-  // `entrance`: the spotlight is hidden while it's "pending", and fades in with the card
-  // while it's "running". It doesn't glide while pending: a step change before the card is
-  // first placed (drive() then moveTo()) moves it while it's hidden. A step change while
-  // running glides as usual, and the fade goes on.
+  // `entrance`: hidden, with no glide, while pending; fades in with the card while running.
+  // A step change while running glides as usual, and the fade goes on.
   const entrance = useStore(store, (s) =>
     isSpotlight ? entrancePhase(s) : null,
   );
