@@ -216,6 +216,11 @@ export interface EngineOptions {
    *  outside it and moves smoothly from step to step. Drawn even when `showOutlineRing`
    *  is false. `true` is `{ padding: 6, radius: 10 }`. Default false. */
   spotlight?: boolean | SpotlightOptions;
+  /** `layout: "full-width"` only: when `drive()` starts a tour, the first step's card and
+   *  spotlight (with its dim and perch) fade in and rise into place together, once the card
+   *  is placed. They are hidden until then. Later steps, `highlight()`, reduced motion and
+   *  `animate: false` show no entrance. Other layouts ignore it. Default false. */
+  entrance?: boolean;
   /** Make the rest of the page `inert` (no clicks, no focus, hidden from assistive
    *  technology) from the first step until `destroy()`. A step that shows a single
    *  popover is then announced as a modal dialog, unless another blocking engine is open

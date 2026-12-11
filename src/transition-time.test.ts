@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   afterTransitions,
+  animationTimeout,
   longestTransitionMs,
   transitionTimeout,
 } from "./transition-time";
@@ -46,6 +47,27 @@ describe("transitionTimeout", () => {
 
   it("is the longest transition plus 50ms when that's longer", () => {
     expect(transitionTimeout(withTransition("2s"), 1000)).toBe(2050);
+  });
+});
+
+describe("animationTimeout", () => {
+  function withAnimation(duration: string, delay = "") {
+    const el = document.createElement("div");
+    el.style.animationDuration = duration;
+    if (delay) el.style.animationDelay = delay;
+    document.body.appendChild(el);
+    return el;
+  }
+
+  it("is the minimum when the animation is shorter, or missing", () => {
+    // The entrance's default 0.42s.
+    expect(animationTimeout(withAnimation("0.42s"), 1000)).toBe(1000);
+    expect(animationTimeout(document.createElement("div"), 1000)).toBe(1000);
+    expect(animationTimeout(null, 1000)).toBe(1000);
+  });
+
+  it("is the longest animation plus its delay and 50ms when that's longer", () => {
+    expect(animationTimeout(withAnimation("1.5s", "200ms"), 1000)).toBe(1750);
   });
 });
 

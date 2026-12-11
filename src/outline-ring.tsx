@@ -10,6 +10,7 @@ import {
 import {
   type EngineLiveState,
   type ScrollPrediction,
+  entrancePhase,
   predictedHighlight,
 } from "./engine-state";
 import {
@@ -111,14 +112,23 @@ function OutlineRing({
   const reducedMotion = prefersReducedMotion || opts.animate === false;
   const [moving, setMoving] = useState(false);
   const settleTimer = useRef<number | undefined>(undefined);
+  // `entrance`: the spotlight is hidden while it's "pending", and fades in with the card
+  // while it's "running". It doesn't glide while pending: a step change before the card is
+  // first placed (drive() then moveTo()) moves it while it's hidden. A step change while
+  // running glides as usual, and the fade goes on.
+  const entrance = useStore(store, (s) =>
+    isSpotlight ? entrancePhase(s) : null,
+  );
   // The step this ring last showed. It starts as the step the ring mounted on, so a new
   // ring appears in place; any later step change, including back to that first step, glides.
   const prevStepKey = useRef(stepKey);
   useEffect(() => {
     if (stepKey === prevStepKey.current) return;
     prevStepKey.current = stepKey;
-    if (isSpotlight) setMoving(true);
-  }, [isSpotlight, stepKey]);
+    if (isSpotlight && entrancePhase(store.getSnapshot()) !== "pending") {
+      setMoving(true);
+    }
+  }, [isSpotlight, stepKey, store]);
 
   // Full width, when the step's scrollToTarget said what it would do: the spotlight goes
   // straight to where the target will be, and stays there (still measuring underneath)
@@ -185,9 +195,14 @@ function OutlineRing({
 
   const motionClasses = clsx(
     // `held` too: the prediction can render before `moving` does, and must still glide.
-    isSpotlight && (moving || held) && "coachmarks-outline-ring--moving",
+    isSpotlight &&
+      entrance !== "pending" &&
+      (moving || held) &&
+      "coachmarks-outline-ring--moving",
+    entrance === "running" && "coachmarks-outline-ring--entering",
     isSpotlight && reducedMotion && "coachmarks-outline-ring--reduced-motion",
   );
+  const hidden = entrance === "pending";
 
   return (
     <FloatingPortal root={container}>
@@ -209,10 +224,11 @@ function OutlineRing({
           borderTopRightRadius: shown.radii[1],
           borderBottomRightRadius: shown.radii[2],
           borderBottomLeftRadius: shown.radii[3],
+          ...(hidden ? { opacity: 0 } : null),
         }}
       />
       {perch != null && (
-        <Perch rect={shown} motionClasses={motionClasses}>
+        <Perch rect={shown} motionClasses={motionClasses} hidden={hidden}>
           {perch}
         </Perch>
       )}
@@ -229,16 +245,18 @@ function makeInert(el: HTMLElement | null) {
 /** The perch: a zero-height strip on the spotlight's top edge, along its straight part
  *  (inside the rounded corners). Its content is centered and bottom-aligned on the edge.
  *  It is a sibling of the spotlight, not a child, so it can be drawn above the popover (as
- *  in the prototype); it takes the spotlight's motion classes to glide with it. It is
+ *  in the prototype); it takes the spotlight's motion classes to glide (and enter) with it. It is
  *  decorative and `inert`, so nothing in it can take focus, clicks or keyboard input,
  *  whatever the app passes. */
 function Perch({
   rect,
   motionClasses,
+  hidden,
   children,
 }: {
   rect: Highlight;
   motionClasses: string;
+  hidden: boolean;
   children: ReactNode;
 }) {
   // The corners as drawn: radii too large for the rect are scaled down by the browser.
@@ -256,6 +274,7 @@ function Perch({
           left: rect.left + tl,
           width,
           "--coachmarks-perch-width": `${width}px`,
+          ...(hidden ? { opacity: 0 } : null),
         } as CSSProperties
       }
     >

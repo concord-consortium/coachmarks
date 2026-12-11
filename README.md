@@ -187,6 +187,7 @@ const engine = createCoachmarksEngine({
   spotlight: true,
   blockPage: true,
   perch: <Goat />,
+  entrance: true,
   onCancelRequested: () => engine.destroy(),
 });
 
@@ -223,6 +224,16 @@ engine.drive([
   `padding` px outside the target with a `radius` px corner, dimming the whole window
   around it. It glides between steps. It's drawn even with `showOutlineRing: false`. A
   step with no target has no spotlight and no dim.
+- **Entrance** (`entrance`, full-width layout only): when `drive()` starts the tour, the
+  first card and the spotlight (with its dim and perch) fade in and rise into place
+  together. They stay hidden until the card is placed, then all of them start in the same
+  frame, with the classes `coachmarks-popover--entering` (the card) and
+  `coachmarks-outline-ring--entering` (the spotlight and the perch). The classes are
+  removed when the card's animation ends. If `moveTo()` is called before the first card
+  is placed (`drive(steps)` then `moveTo(i)` at once), the entrance runs on that step.
+  Later steps, `highlight()`, `prefers-reduced-motion: reduce` and `animate: false` show
+  no entrance; the first step then just appears. To skip it for one tour (for example,
+  when a paused tour resumes), make that engine with `entrance: false`.
 - **`ringRect`** (per step): receives the measured highlight (the spotlight's padded
   rect, or the plain ring's outset rect) and returns the rect and optional `radius` to
   draw. The full-width card keeps clear of it.
@@ -317,8 +328,13 @@ Other useful variables:
   `cubic-bezier(0.4, 0, 0.2, 1)`) — the spotlight's (and perch's) glide between steps.
 - `--coachmarks-card-slide-duration` / `--coachmarks-card-slide-easing` (default `0.28s`
   / `cubic-bezier(0.4, 0, 0.2, 1)`) — the full-width card's slide between steps.
+- `--coachmarks-entrance-duration` / `--coachmarks-entrance-easing` /
+  `--coachmarks-entrance-offset` (default `0.42s` / `cubic-bezier(0.2, 0, 0.2, 1)` /
+  `12px`) — the `entrance` fade-in: how long it takes, its easing, and how far below
+  their place the card and the spotlight start.
 
-Durations longer than the defaults are fine: the glide and the slide run to the end. None
+Durations longer than the defaults are fine: the glide, the slide and the entrance run to
+the end. None
 of the motion runs under `prefers-reduced-motion: reduce` or `animate: false`.
 
 ### DataGOAT theme
@@ -375,6 +391,7 @@ Returns an `EngineHandle`. All options are optional.
 - `fullWidth?: { inset?, gap?, topPadding? }` — full-width spacing in px. Default `{ inset: 12, gap: 14, topPadding: 10 }`.
 - `spotlight?: boolean | { padding?, radius? }` — turn the primary ring into a spotlight that dims the page. Default `false`; `true` is `{ padding: 6, radius: 10 }`.
 - `blockPage?: boolean` — make the page outside the tour `inert` until `destroy()`, and keep focus inside the tour. Default `false`.
+- `entrance?: boolean` — with `layout: "full-width"`, fade the first step's card and spotlight in when `drive()` starts a tour. Default `false`. See [Full-width tours with a spotlight](#full-width-tours-with-a-spotlight).
 - `allowKeyboardControl?: boolean` — Arrow/Escape keyboard navigation. Default `true`. Keys pressed with Alt, Ctrl, Meta or Shift are left to the browser and the focused widget (e.g. browser Back, or word-wise caret moves).
 - `allowClose?: boolean` — allow close via button or Escape. Default `true`.
 - `animate?: boolean` — `false` disables popover animations.

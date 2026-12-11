@@ -29,12 +29,31 @@ export function afterTransitions(
   return () => window.clearTimeout(timer);
 }
 
+/** Like `transitionTimeout`, for the element's CSS animations. */
+export function animationTimeout(
+  el: Element | null,
+  minimumMs: number,
+): number {
+  if (!el) return minimumMs;
+  const style = window.getComputedStyle(el);
+  const longest = longestMs(style.animationDuration, style.animationDelay);
+  return longest > 0 ? Math.max(minimumMs, longest + MARGIN_MS) : minimumMs;
+}
+
 /** The longest duration plus delay among an element's CSS transitions, in ms. 0 when it has
  *  none, or they can't be read. */
 export function longestTransitionMs(el: Element): number {
   const style = window.getComputedStyle(el);
-  const durations = parseTimes(style.transitionDuration);
-  const delays = parseTimes(style.transitionDelay);
+  return longestMs(style.transitionDuration, style.transitionDelay);
+}
+
+/** The longest duration plus delay, in ms, from a CSS duration list and delay list. */
+function longestMs(
+  durationList: string | undefined,
+  delayList: string | undefined,
+): number {
+  const durations = parseTimes(durationList);
+  const delays = parseTimes(delayList);
   let longest = 0;
   durations.forEach((duration, i) => {
     // CSS repeats a list that is shorter than the others.

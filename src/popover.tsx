@@ -16,6 +16,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -25,6 +26,7 @@ import {
   type EngineLiveState,
   type ScrollPrediction,
   dismissBehaviorOf,
+  entrancePhase,
   predictedHighlight,
 } from "./engine-state";
 import {
@@ -48,7 +50,11 @@ import {
 import { renderProgressText } from "./progress-text";
 import { scrollTargetIntoView } from "./scroll-into-view";
 import { type Store, useStore } from "./store";
-import { afterTransitions, transitionTimeout } from "./transition-time";
+import {
+  afterTransitions,
+  animationTimeout,
+  transitionTimeout,
+} from "./transition-time";
 import type {
   AnchoredPopover,
   EngineOptions,
@@ -79,6 +85,9 @@ const SETTLE_CAP_MS = 1000;
 // Fallback for removing the sliding class when no transitionend arrives (e.g. the card
 // didn't move). A longer slide set by the app waits for that slide instead.
 const SLIDE_CLEAR_MS = 1000;
+/** Ends the entrance if its animationend never comes (e.g. no theme CSS is loaded). A
+ *  longer animation set by the app waits for that animation instead. */
+const ENTRANCE_CLEAR_MS = 1000;
 
 // The live region empties this long after it fills, so browsing the dialog doesn't find its text twice.
 const ANNOUNCEMENT_LIFETIME_MS = 5000;
@@ -874,7 +883,12 @@ function PopoverContent({
     };
 
     const prev = fullWidthPlaceRef.current;
-    const slide = canSlide && prev != null && prev.stepKey !== stepKey;
+    // The tour's first placed step fades in instead (see `entrance`).
+    const slide =
+      canSlide &&
+      prev != null &&
+      prev.stepKey !== stepKey &&
+      entrancePhase(store.getSnapshot()) !== "pending";
     let holding = true;
     let frame = 0;
     let stopWaiting: (() => void) | null = null;
@@ -968,6 +982,38 @@ function PopoverContent({
     );
     return () => window.clearTimeout(t);
   }, [sliding, popoverEl]);
+
+  // `entrance`: the card and the spotlight are hidden while it's "pending". Once the card
+  // is placed for the current step, it starts: a layout effect, so the store update renders
+  // (the card's and the spotlight's entering class, in one render) before the placed card
+  // is painted. Under reduced motion or `animate: false` they just appear.
+  const entrance = useStore(store, (s) =>
+    isPrimary ? entrancePhase(s) : null,
+  );
+
+  useLayoutEffect(() => {
+    if (entrance !== "pending" || fullWidthPlacedFor !== stepKey) return;
+    store.setState((prev) => ({
+      ...prev,
+      entrance: canSlide ? "running" : null,
+    }));
+  }, [entrance, fullWidthPlacedFor, stepKey, canSlide, store]);
+
+  const endEntrance = useCallback(() => {
+    store.setState((prev) =>
+      prev.entrance === "running" ? { ...prev, entrance: null } : prev,
+    );
+  }, [store]);
+
+  // The entrance ends on the card's animationend; this catches one that never ran.
+  useEffect(() => {
+    if (entrance !== "running") return;
+    const t = window.setTimeout(
+      endEntrance,
+      animationTimeout(popoverEl, ENTRANCE_CLEAR_MS),
+    );
+    return () => window.clearTimeout(t);
+  }, [entrance, popoverEl, endEntrance]);
 
   // Fire onHighlightStarted once per step entry, after the popover has mounted
   // and (for anchored steps) floating-ui has computed its first position. Only
@@ -1076,6 +1122,7 @@ function PopoverContent({
     draggable && "coachmarks-popover--draggable",
     isDragging && "coachmarks-popover--dragging",
     sliding && "coachmarks-popover--sliding",
+    entrance === "running" && "coachmarks-popover--entering",
     (prefersReducedMotion || animationsDisabled) &&
       "coachmarks-popover--reduced-motion",
   );
@@ -1123,8 +1170,9 @@ function PopoverContent({
     inlineStyles.width = widthOverride;
     inlineStyles.maxWidth = widthOverride;
   }
-  // Full width beats `popover.width` and the theme's max width. Hidden until first placed;
-  // after that, a new step shows at the last position until it's placed.
+  // Full width beats `popover.width` and the theme's max width. Hidden until first placed
+  // (and while an entrance is pending); after that, a new step shows at the last position
+  // until it's placed.
   let fullWidthArrow: { side: "top" | "bottom"; offset: number } | null = null;
   if (fullWidth) {
     const placed = fullWidthPlace?.result;
@@ -1134,7 +1182,9 @@ function PopoverContent({
       left: placed?.x ?? 0,
       width: fullWidthCardWidth ?? undefined,
       maxWidth: fullWidthCardWidth ?? undefined,
-      ...(placed ? null : { opacity: 0, pointerEvents: "none" }),
+      ...(placed && entrance !== "pending"
+        ? null
+        : { opacity: 0, pointerEvents: "none" }),
     };
     // The arrow is on the card's top edge when it's below the target, its bottom edge when
     // it's above or pinned. ViewportArrow offsets from the padding box's center; arrowX is
@@ -1192,6 +1242,13 @@ function PopoverContent({
           sliding
             ? (e) => {
                 if (e.target === e.currentTarget) setSliding(false);
+              }
+            : undefined
+        }
+        onAnimationEnd={
+          entrance === "running"
+            ? (e) => {
+                if (e.target === e.currentTarget) endEntrance();
               }
             : undefined
         }

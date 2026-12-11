@@ -75,6 +75,18 @@ export interface EngineLiveState {
   /** `layout: "full-width"`: what the current step's `scrollToTarget` said it would do, or
    *  null when it said nothing. Cleared on every step entry. */
   scrollPrediction?: ScrollPrediction | null;
+  /** `entrance`: "pending" from `drive()` until the full-width card is first placed (the
+   *  card and the spotlight are hidden), then "running" until the card's entrance
+   *  animation ends. Null when there is no entrance. */
+  entrance?: "pending" | "running" | null;
+}
+
+/** The entrance's phase as the full-width card and the spotlight see it. Only the
+ *  full-width layout places the card, so without a boundary there is no entrance. */
+export function entrancePhase(
+  s: EngineLiveState,
+): "pending" | "running" | null {
+  return s.fullWidthBoundary != null ? (s.entrance ?? null) : null;
 }
 
 /** A step's scroll, as `scrollToTarget` described it, with the target's highlight measured

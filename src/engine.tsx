@@ -433,6 +433,11 @@ export function createCoachmarksEngine(
         ...prev,
         kind: "tour",
         steps,
+        // The tour's first placed step fades in (see `entrance`).
+        entrance:
+          options.entrance && options.layout === "full-width"
+            ? "pending"
+            : null,
         activeIndex: 0,
         active: false,
         currentStep: null,
@@ -467,6 +472,7 @@ export function createCoachmarksEngine(
         ...prev,
         kind: "highlight",
         steps: [step],
+        entrance: null,
         activeIndex: 0,
         active: false,
         currentStep: null,

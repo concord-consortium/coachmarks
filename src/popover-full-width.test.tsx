@@ -858,6 +858,282 @@ describe('layout: "full-width" with a scrollToTarget that says what it will do',
   });
 });
 
+describe('layout: "full-width" with entrance', () => {
+  // a1's card goes below it at 120 + 30 + 14 = 164 (no spotlight padding: the ring isn't a
+  // spotlight in these tests unless `spotlight` is set; with it, 170).
+  const spot = () =>
+    document.querySelector<HTMLElement>(".coachmarks-outline-ring--spotlight");
+  const cardEntering = () =>
+    card().classList.contains("coachmarks-popover--entering");
+  const spotEntering = () =>
+    spot()?.classList.contains("coachmarks-outline-ring--entering") ?? false;
+
+  // jsdom has no AnimationEvent, so React listens for the prefixed name there.
+  async function animationEnd(el: Element) {
+    await act(async () => {
+      el.dispatchEvent(new Event("webkitAnimationEnd", { bubbles: true }));
+    });
+  }
+
+  function steps() {
+    return [
+      {
+        element: makeAnchor({ left: 350, top: 120, width: 60, height: 30 }),
+        popover: { title: "One" },
+      },
+      {
+        element: makeAnchor({ left: 70, top: 400, width: 120, height: 40 }),
+        popover: { title: "Two" },
+      },
+    ];
+  }
+  function entranceEngine(args: CreateCoachmarksEngineArgs = {}) {
+    return fullWidthEngine(makeLaidOutDiv(BOUNDARY), {
+      spotlight: true,
+      entrance: true,
+      ...args,
+    });
+  }
+  async function start(args: CreateCoachmarksEngineArgs = {}) {
+    const engine = entranceEngine(args);
+    await act(async () => {
+      engine.drive(steps());
+    });
+    return engine;
+  }
+  function preferReducedMotion() {
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({
+          matches: query.includes("reduce"),
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList,
+    );
+  }
+
+  it("hides the card and the spotlight until the card is placed, then starts both together", async () => {
+    // Step animation frames by hand, to see each frame of the hold.
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      frames.push(cb);
+      return frames.length;
+    });
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    await start({ perch: <span /> });
+    const perch = screen.getByTestId("coachmarks-spotlight-perch");
+    expect(card().style.opacity).toBe("0");
+    expect(spot()?.style.opacity).toBe("0");
+    expect(perch.style.opacity).toBe("0");
+    expect(cardEntering()).toBe(false);
+    expect(spotEntering()).toBe(false);
+    let placedOnFrame = -1;
+    for (let i = 0; i < 10 && placedOnFrame < 0; i++) {
+      await act(async () => {
+        for (const cb of frames.splice(0)) cb(performance.now());
+      });
+      await flushReact();
+      const shown = card().style.opacity !== "0";
+      // Never one without the other.
+      expect(cardEntering()).toBe(shown);
+      expect(spotEntering()).toBe(shown);
+      expect(spot()?.style.opacity).toBe(shown ? "" : "0");
+      if (shown) placedOnFrame = i;
+    }
+    expect(placedOnFrame).toBeGreaterThan(0);
+    expect(cardPos().top).toBe("170px");
+    expect(perch.classList.contains("coachmarks-outline-ring--entering")).toBe(
+      true,
+    );
+    expect(perch.style.opacity).toBe("");
+    // The first step doesn't glide or slide in.
+    expect(isSliding()).toBe(false);
+    expect(spot()?.classList.contains("coachmarks-outline-ring--moving")).toBe(
+      false,
+    );
+  });
+
+  it("keeps the card queryable by role and focused while it enters", async () => {
+    await start({ blockPage: true });
+    expect(screen.getByRole("dialog")).toBe(card());
+    await settle();
+    expect(cardEntering()).toBe(true);
+    expect(screen.getByRole("dialog")).toBe(card());
+    expect(document.activeElement).toBe(card());
+  });
+
+  it("ends on the card's animationend", async () => {
+    await start();
+    await settle();
+    expect(cardEntering()).toBe(true);
+    // One from inside the card doesn't count.
+    await animationEnd(card().querySelector("h2") as HTMLElement);
+    expect(cardEntering()).toBe(true);
+    await animationEnd(card());
+    expect(cardEntering()).toBe(false);
+    expect(spotEntering()).toBe(false);
+    expect(card().style.opacity).toBe("");
+    expect(spot()?.style.opacity).toBe("");
+  });
+
+  it("ends by the fallback timer when no animationend comes", async () => {
+    await start();
+    await settle();
+    expect(cardEntering()).toBe(true);
+    await wait(1100);
+    expect(cardEntering()).toBe(false);
+    expect(spotEntering()).toBe(false);
+  });
+
+  it("doesn't run on later steps, which glide and slide as before", async () => {
+    const engine = await start();
+    await settle();
+    await animationEnd(card());
+    await act(async () => {
+      engine.moveNext();
+    });
+    await settle();
+    expect(cardEntering()).toBe(false);
+    expect(spotEntering()).toBe(false);
+    expect(isSliding()).toBe(true);
+    expect(spot()?.classList.contains("coachmarks-outline-ring--moving")).toBe(
+      true,
+    );
+  });
+
+  it("runs on the step placed first when moveTo() follows drive() at once", async () => {
+    const engine = entranceEngine();
+    await act(async () => {
+      engine.drive(steps());
+      engine.moveTo(1);
+    });
+    expect(card().style.opacity).toBe("0");
+    expect(spot()?.style.opacity).toBe("0");
+    await settle();
+    // Placed for step 2 (400 + 40 + 6 + 14), with no slide or glide from step 1.
+    expect(cardPos().top).toBe("460px");
+    expect(screen.getByRole("dialog", { name: "Two" })).toBe(card());
+    expect(cardEntering()).toBe(true);
+    expect(spotEntering()).toBe(true);
+    expect(isSliding()).toBe(false);
+    expect(spot()?.classList.contains("coachmarks-outline-ring--moving")).toBe(
+      false,
+    );
+  });
+
+  it("glides and slides to the next step when Next comes during the entrance, and the fade goes on", async () => {
+    const engine = await start({ perch: <span /> });
+    await settle();
+    expect(cardEntering()).toBe(true);
+    await act(async () => {
+      engine.moveNext();
+    });
+    await settle();
+    const perch = screen.getByTestId("coachmarks-spotlight-perch");
+    // Step 2: 400 + 40 + 6 + 14.
+    expect(cardPos().top).toBe("460px");
+    expect(isSliding()).toBe(true);
+    expect(spot()?.classList.contains("coachmarks-outline-ring--moving")).toBe(
+      true,
+    );
+    expect(perch.classList.contains("coachmarks-outline-ring--moving")).toBe(
+      true,
+    );
+    expect(cardEntering()).toBe(true);
+    expect(spotEntering()).toBe(true);
+    await animationEnd(card());
+    expect(cardEntering()).toBe(false);
+    expect(spotEntering()).toBe(false);
+  });
+
+  it("runs again on the next drive() of the same engine", async () => {
+    const engine = await start();
+    await settle();
+    await animationEnd(card());
+    await act(async () => {
+      engine.drive(steps());
+    });
+    expect(card().style.opacity).toBe("0");
+    await settle();
+    expect(cardEntering()).toBe(true);
+  });
+
+  it("works with a scrollToTarget that says what it will do", async () => {
+    const engine = entranceEngine({
+      scrollToTarget: () => ({ distance: 0, duration: 0 }),
+    });
+    await act(async () => {
+      engine.drive(steps());
+    });
+    await flushReact();
+    expect(cardPos().top).toBe("170px");
+    expect(cardEntering()).toBe(true);
+    expect(spotEntering()).toBe(true);
+  });
+
+  it("just shows them under prefers-reduced-motion", async () => {
+    preferReducedMotion();
+    await start();
+    expect(card().style.opacity).toBe("0");
+    await settle();
+    expect(card().style.opacity).toBe("");
+    expect(spot()?.style.opacity).toBe("");
+    expect(cardEntering()).toBe(false);
+    expect(spotEntering()).toBe(false);
+  });
+
+  it("just shows them with animate: false", async () => {
+    await start({ animate: false });
+    await settle();
+    expect(card().style.opacity).toBe("");
+    expect(spot()?.style.opacity).toBe("");
+    expect(cardEntering()).toBe(false);
+    expect(spotEntering()).toBe(false);
+  });
+
+  it("doesn't run with the option off", async () => {
+    await start({ entrance: false });
+    // The spotlight shows at once, as before.
+    expect(spot()?.style.opacity).toBe("");
+    await settle();
+    expect(card().style.opacity).toBe("");
+    expect(cardEntering()).toBe(false);
+    expect(spotEntering()).toBe(false);
+  });
+
+  it("doesn't run for highlight()", async () => {
+    const engine = entranceEngine();
+    await act(async () => {
+      engine.highlight(steps()[0]);
+    });
+    expect(spot()?.style.opacity).toBe("");
+    await settle();
+    expect(cardEntering()).toBe(false);
+    expect(spotEntering()).toBe(false);
+  });
+});
+
+describe("entrance outside the full-width layout", () => {
+  it("is ignored by the default layout", async () => {
+    const engine = makeEngine({ spotlight: true, entrance: true });
+    await act(async () => {
+      engine.drive([{ element: makeAnchor(), popover: { title: "T" } }]);
+    });
+    await flushReact();
+    const spot = document.querySelector<HTMLElement>(
+      ".coachmarks-outline-ring--spotlight",
+    );
+    expect(spot?.style.opacity).toBe("");
+    expect(spot?.classList.contains("coachmarks-outline-ring--entering")).toBe(
+      false,
+    );
+    expect(card().classList.contains("coachmarks-popover--entering")).toBe(
+      false,
+    );
+  });
+});
+
 describe("the default layout", () => {
   it("ignores boundary and fullWidth", async () => {
     const boundary = makeLaidOutDiv(BOUNDARY);
