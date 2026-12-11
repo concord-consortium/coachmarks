@@ -999,6 +999,21 @@ function PopoverContent({
     }));
   }, [entrance, fullWidthPlacedFor, stepKey, canSlide, store]);
 
+  // With no boundary, the step falls back to the default layout and shows at once, with no
+  // entrance. Once that first card is shown, the stored "pending" is used up, so a later
+  // step with a boundary doesn't hide and fade in. It stays pending until then, so a
+  // moveTo() before any card is shown still gets the entrance.
+  const storedEntrance = useStore(store, (s) =>
+    isPrimary ? (s.entrance ?? null) : null,
+  );
+  const fallbackShown = !fullWidth && (!floated || isPositioned);
+  useEffect(() => {
+    if (storedEntrance !== "pending" || !fallbackShown) return;
+    store.setState((prev) =>
+      prev.entrance === "pending" ? { ...prev, entrance: null } : prev,
+    );
+  }, [storedEntrance, fallbackShown, store]);
+
   const endEntrance = useCallback(() => {
     store.setState((prev) =>
       prev.entrance === "running" ? { ...prev, entrance: null } : prev,

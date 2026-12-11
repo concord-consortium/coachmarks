@@ -1068,6 +1068,39 @@ describe('layout: "full-width" with entrance', () => {
     expect(isSliding()).toBe(false);
   });
 
+  it("is used up by a first step that falls back to the default layout", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const boundary = makeLaidOutDiv(BOUNDARY);
+    let hasBoundary = false;
+    const engine = makeEngine({
+      layout: "full-width",
+      boundary: () => (hasBoundary ? boundary : null),
+      spotlight: true,
+      entrance: true,
+    });
+    await act(async () => {
+      engine.drive(steps());
+    });
+    await settle();
+    // Step 1 shows at once, in the default layout.
+    expect(spot()?.style.opacity).toBe("");
+    expect(cardEntering()).toBe(false);
+    hasBoundary = true;
+    await act(async () => {
+      engine.moveNext();
+    });
+    // Step 2 has a boundary: the spotlight stays shown and glides, with no entrance.
+    expect(spot()?.style.opacity).toBe("");
+    expect(spot()?.classList.contains("coachmarks-outline-ring--moving")).toBe(
+      true,
+    );
+    await settle();
+    expect(cardPos().top).toBe("460px");
+    expect(card().style.opacity).toBe("");
+    expect(cardEntering()).toBe(false);
+    expect(spotEntering()).toBe(false);
+  });
+
   it("runs again on the next drive() of the same engine", async () => {
     const engine = await start();
     await settle();
