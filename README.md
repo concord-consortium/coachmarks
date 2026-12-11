@@ -273,6 +273,12 @@ engine.drive([
   the prediction was off. For the three to finish together, give the scroll the
   spotlight's duration (`--coachmarks-spotlight-duration`, 0.42s by default).
 
+  The card and the spotlight each start to follow the target again when their own motion
+  ends. If the spotlight's glide is longer than your scroll, the card starts first: until
+  the glide ends, a scroll or `refresh()` moves the card but not the spotlight, and a
+  wrong prediction is corrected on the card first. Keep `duration` at least as long as
+  `--coachmarks-spotlight-duration` and `--coachmarks-card-slide-duration` to avoid this.
+
   ```ts
   scrollToTarget: (el, { smooth }) => {
     const distance = howFarToScroll(el); // px; positive scrolls the content up
