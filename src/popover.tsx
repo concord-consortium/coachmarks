@@ -883,12 +883,12 @@ function PopoverContent({
     };
 
     const prev = fullWidthPlaceRef.current;
-    // The tour's first placed step fades in instead (see `entrance`).
+    // The tour's first placed step fades in instead (see `entrance`). A slide from the last
+    // tour (drive() again during it) ends here: the card can stay mounted across drive().
+    const entering = entrancePhase(store.getSnapshot()) === "pending";
+    if (entering) setSliding(false);
     const slide =
-      canSlide &&
-      prev != null &&
-      prev.stepKey !== stepKey &&
-      entrancePhase(store.getSnapshot()) !== "pending";
+      canSlide && prev != null && prev.stepKey !== stepKey && !entering;
     let holding = true;
     let frame = 0;
     let stopWaiting: (() => void) | null = null;

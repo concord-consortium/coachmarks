@@ -1047,6 +1047,27 @@ describe('layout: "full-width" with entrance', () => {
     expect(spotEntering()).toBe(false);
   });
 
+  it("drops a slide from the last tour when drive() comes during it", async () => {
+    const engine = await start();
+    await settle();
+    await animationEnd(card());
+    await act(async () => {
+      engine.moveNext();
+    });
+    await settle();
+    expect(isSliding()).toBe(true);
+    const first = card();
+    await act(async () => {
+      engine.drive(steps());
+    });
+    await settle();
+    // The same card element, entering its first step with no slide.
+    expect(card()).toBe(first);
+    expect(cardPos().top).toBe("170px");
+    expect(cardEntering()).toBe(true);
+    expect(isSliding()).toBe(false);
+  });
+
   it("runs again on the next drive() of the same engine", async () => {
     const engine = await start();
     await settle();
