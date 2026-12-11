@@ -1101,6 +1101,44 @@ describe('layout: "full-width" with entrance', () => {
     expect(spotEntering()).toBe(false);
   });
 
+  it("is ended by a step with no boundary during the fade, so a later step doesn't fade in", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const boundary = makeLaidOutDiv(BOUNDARY);
+    let hasBoundary = true;
+    const engine = makeEngine({
+      layout: "full-width",
+      boundary: () => (hasBoundary ? boundary : null),
+      spotlight: true,
+      entrance: true,
+    });
+    const [s1, s2] = steps();
+    const s3 = {
+      element: makeAnchor({ left: 70, top: 200, width: 120, height: 40 }),
+      popover: { title: "Three" },
+    };
+    await act(async () => {
+      engine.drive([s1, s2, s3]);
+    });
+    await settle();
+    expect(cardEntering()).toBe(true);
+    // Next during the fade, to a step with no boundary (the default layout).
+    hasBoundary = false;
+    await act(async () => {
+      engine.moveNext();
+    });
+    await settle();
+    expect(spotEntering()).toBe(false);
+    // Back to a boundary: no entrance.
+    hasBoundary = true;
+    await act(async () => {
+      engine.moveNext();
+    });
+    await settle();
+    expect(screen.getByRole("dialog", { name: "Three" })).toBe(card());
+    expect(cardEntering()).toBe(false);
+    expect(spotEntering()).toBe(false);
+  });
+
   it("runs again on the next drive() of the same engine", async () => {
     const engine = await start();
     await settle();

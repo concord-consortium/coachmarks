@@ -1000,17 +1000,18 @@ function PopoverContent({
   }, [entrance, fullWidthPlacedFor, stepKey, canSlide, store]);
 
   // With no boundary, the step falls back to the default layout and shows at once, with no
-  // entrance. Once that first card is shown, the stored "pending" is used up, so a later
-  // step with a boundary doesn't hide and fade in. It stays pending until then, so a
-  // moveTo() before any card is shown still gets the entrance.
+  // entrance. Once a fallback card is shown, it ends any stored entrance: a "pending" one is
+  // used up, and a "running" one (Next during the fade) has lost its card, its timer and
+  // its animationend. Either way, a later step with a boundary doesn't fade in. An entrance
+  // stays pending until a card is shown, so a moveTo() before then still gets it.
   const storedEntrance = useStore(store, (s) =>
     isPrimary ? (s.entrance ?? null) : null,
   );
   const fallbackShown = !fullWidth && (!floated || isPositioned);
   useEffect(() => {
-    if (storedEntrance !== "pending" || !fallbackShown) return;
+    if (storedEntrance == null || !fallbackShown) return;
     store.setState((prev) =>
-      prev.entrance === "pending" ? { ...prev, entrance: null } : prev,
+      prev.entrance != null ? { ...prev, entrance: null } : prev,
     );
   }, [storedEntrance, fallbackShown, store]);
 
