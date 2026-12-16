@@ -1125,6 +1125,38 @@ describe('layout: "full-width" with a scrollToTarget that returns a delay', () =
     );
   });
 
+  it("lets a glide and a slide in progress go on during the delay", async () => {
+    const { engine } = await driveThree(
+      {
+        a2: { distance: 400, duration: 200 },
+        a3: { distance: 50, duration: 200, delay: 300 },
+      },
+      { perch: <span /> },
+    );
+    const perch = screen.getByTestId("coachmarks-spotlight-perch");
+    await next(engine);
+    expect(gliding()).toBe(true);
+    expect(isSliding()).toBe(true);
+    // Next again during step 2's glide and slide: they keep their classes, so the CSS
+    // transitions go on toward step 2's positions, which are what is held.
+    await next(engine);
+    expect(title()).toBe("Three");
+    expect(spotTop()).toBe("294px");
+    expect(gliding()).toBe(true);
+    expect(perch.style.top).toBe("294px");
+    expect(perch.classList.contains("coachmarks-outline-ring--moving")).toBe(
+      true,
+    );
+    expect(cardPos().top).toBe("360px");
+    expect(isSliding()).toBe(true);
+    // Then they move to step 3 when the delay ends.
+    await wait(350);
+    expect(spotTop()).toBe("344px");
+    expect(gliding()).toBe(true);
+    expect(cardPos().top).toBe("410px");
+    expect(isSliding()).toBe(true);
+  });
+
   it("shows the spotlight at once on the tour's first step", async () => {
     top2 = 700;
     const a2 = makeAnchor({ left: 70, top: 700, width: 120, height: 40 });
