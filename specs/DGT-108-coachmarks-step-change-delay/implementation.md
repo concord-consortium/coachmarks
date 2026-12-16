@@ -33,6 +33,9 @@ Everything after the start is today's code path.
 - `src/popover.tsx`, the `scrollToTarget` effect:
   - Read `result.delay`: keep it only if it's finite and > 0, and the step isn't the first of a `drive()` or a `highlight()` (Requirement 5; the step has no previous placement). Clamp to 2000.
   - Store the prediction (with `started: delay === 0`) and `predictionFor: stepKey` in **one** `setState`. When there's no usable result, still set `predictionFor: stepKey`, so the spotlight stops holding.
+  - `predictionFor` must always be resolved for the step shown, or the spotlight holds for good:
+    - Reset the "already called for this step" latch (`scrolledToTargetFor`) on every step change, so a return to a step is a new call, also through steps with no target (which don't call `scrollToTarget`). Before this, a return like that didn't call the app's scroll at all.
+    - When two step changes in one go end on the same step (`moveNext(); movePrevious();`), React sees no step change and the effect doesn't run again. If `predictionFor` is null but this step was already handled, set it back to the step's key without calling `scrollToTarget`.
   - When `delay > 0`, start one timer. When it fires, if the store's prediction is still this step's, set `started: true` on it. Clear the timer in the effect's cleanup (step change, unmount, teardown).
 
 **Estimated diff size**: ~40 lines.
@@ -78,6 +81,7 @@ Everything after the start is today's code path.
 - **First step / `highlight()`:** a returned `delay` is ignored; the step appears as today.
 - **No usable result** (the callback returns nothing) in an engine with `scrollToTarget`: the hold ends as soon as the effect has run; behavior is today's.
 - **A glide and a slide in progress:** a delayed step that starts during the last step's glide and slide keeps their classes on, so they go on (jsdom can't show the motion itself), and the held positions are the last step's. When the delay ends, they move to the new step.
+- **`predictionFor` resolved on returns:** after target → no target → Back, `scrollToTarget` is called again and the spotlight follows the target; after `moveNext(); movePrevious();` in one go, the spotlight follows the target.
 - **A step with no target, then a delayed step:** the new spotlight and perch are hidden during the delay, never visible at the target before the start, and appear at the predicted rect when it starts.
 - **A second step during the delay:** the first start never fires, and neither does the first step's `onHighlightStarted`; the second step's result applies; the spotlight doesn't flash the first step's target.
 - **Zero distance:** `{ distance: 0, duration: 450, delay: 300 }` holds for 300ms, then the spotlight and card glide from the old target to the new one.

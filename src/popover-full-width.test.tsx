@@ -821,6 +821,77 @@ describe('layout: "full-width" with a scrollToTarget that says what it will do',
     expect(spotTop()).toBe("114px");
   });
 
+  it("calls scrollToTarget again when the tour comes back through a step with no target", async () => {
+    // a1 starts at 120 (spotlight 114); a later scroll moves it to 200 (spotlight 194).
+    let top1 = 120;
+    const a1 = makeAnchor({ left: 350, top: 120, width: 60, height: 30 });
+    vi.spyOn(a1, "getBoundingClientRect").mockImplementation(
+      () => new DOMRect(350, top1, 60, 30),
+    );
+    const scrollToTarget = vi.fn(() => undefined);
+    const engine = fullWidthEngine(makeLaidOutDiv(BOUNDARY), {
+      spotlight: true,
+      scrollToTarget,
+    });
+    await act(async () => {
+      engine.drive([
+        { element: a1, popover: { title: "One" } },
+        { popover: { position: "center", title: "Two" } },
+      ]);
+    });
+    await settle();
+    await next(engine);
+    await settle();
+    await act(async () => {
+      engine.movePrevious();
+    });
+    await settle();
+    expect(scrollToTarget).toHaveBeenCalledTimes(2);
+    expect(spotTop()).toBe("114px");
+    // The spotlight follows the target again, as the card does.
+    top1 = 200;
+    await act(async () => {
+      window.dispatchEvent(new Event("scroll"));
+    });
+    await settle();
+    expect(spotTop()).toBe("194px");
+    expect(cardPos().top).toBe("250px");
+  });
+
+  it("keeps following the target after moving away and back in one go", async () => {
+    let top1 = 120;
+    const a1 = makeAnchor({ left: 350, top: 120, width: 60, height: 30 });
+    vi.spyOn(a1, "getBoundingClientRect").mockImplementation(
+      () => new DOMRect(350, top1, 60, 30),
+    );
+    const { a2 } = anchors();
+    const engine = fullWidthEngine(makeLaidOutDiv(BOUNDARY), {
+      spotlight: true,
+      scrollToTarget: () => undefined,
+    });
+    await act(async () => {
+      engine.drive([
+        { element: a1, popover: { title: "One" } },
+        { element: a2, popover: { title: "Two" } },
+      ]);
+    });
+    await settle();
+    // Both moves before React renders: it sees no step change.
+    await act(async () => {
+      engine.moveNext();
+      engine.movePrevious();
+    });
+    await settle();
+    expect(spotTop()).toBe("114px");
+    top1 = 200;
+    await act(async () => {
+      window.dispatchEvent(new Event("scroll"));
+    });
+    await settle();
+    expect(spotTop()).toBe("194px");
+    expect(cardPos().top).toBe("250px");
+  });
+
   describe("when scrollToTarget returns nothing, or not { distance, duration }", () => {
     const ignored: [string, CreateCoachmarksEngineArgs["scrollToTarget"]][] = [
       ["nothing", () => undefined],

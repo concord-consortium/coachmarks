@@ -779,7 +779,12 @@ function PopoverContent({
   const startTimer = useRef<number | undefined>(undefined);
   useEffect(() => {
     void stepKey;
-    return () => window.clearTimeout(startTimer.current);
+    return () => {
+      window.clearTimeout(startTimer.current);
+      // A later return to this step is a new entry, so the app scrolls again, also when
+      // the steps between had no target (they don't call scrollToTarget).
+      scrolledToTargetFor.current = null;
+    };
   }, [stepKey]);
   // The app's own scroll (`scrollToTarget`), in place of the one above. Only the primary
   // popover calls it, once per step, for the step's main target; companion popovers aren't
@@ -838,6 +843,21 @@ function PopoverContent({
       }, delay);
     }
   }, [activeIndex, prefersReducedMotion, seqId, popoverEl]);
+
+  // Two step changes in one go that end on the same step (`moveNext(); movePrevious();`)
+  // reset `predictionFor`, but React sees no step change, so the effect above doesn't run
+  // again. Mark this step's result as handled, or the spotlight would hold for good. The
+  // prediction was cleared too, so the spotlight then follows the target.
+  const predictionFor = useStore(store, (s) =>
+    isPrimary ? (s.predictionFor ?? null) : null,
+  );
+  useEffect(() => {
+    if (!fullWidth || predictionFor !== null) return;
+    if (scrolledToTargetFor.current !== stepKey) return;
+    store.setState((prev) =>
+      prev.predictionFor == null ? { ...prev, predictionFor: stepKey } : prev,
+    );
+  }, [fullWidth, predictionFor, stepKey, store]);
 
   // refresh() consumption — re-run floating-ui positioning.
   useEffect(() => {
