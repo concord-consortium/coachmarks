@@ -884,6 +884,17 @@ function PopoverContent({
   const placeNowRef = useRef<(() => void) | null>(null);
   // The scroll prediction the card was last placed from, so it is used only once.
   const usedPredictionRef = useRef<ScrollPrediction | null>(null);
+  // True while this step's prediction holds for its `delay`. False at all other times, so
+  // without a delay it never changes and never re-runs the placement effect.
+  const awaitingStart = useStore(store, (s) => {
+    const p = s.scrollPrediction;
+    return (
+      isPrimary &&
+      p != null &&
+      !p.started &&
+      p.stepKey === `${s.seqId}:${s.activeIndex}`
+    );
+  });
 
   // Step entry: hold the card where it is until the target's highlighted rect stops
   // moving (its scroll into view has ended), then place it, sliding from the last step's
@@ -891,10 +902,20 @@ function PopoverContent({
   // When the step's scrollToTarget said what it would do, there is no hold: the card is
   // placed at once from where the target will be, and is left there until the scroll and
   // the slide have ended. Then it is placed once more, with no slide, to correct any error.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: stepKey restarts the hold.
+  // With a `delay`, the card stays where it was (showing the new content) until the
+  // prediction has started; the effect re-runs then and places it as above.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: stepKey restarts the hold; awaitingStart re-runs it at the delay's end.
   useEffect(() => {
     if (!boundaryEl || !popoverEl) return;
     const anchoredSpec = isAnchored(spec) ? spec : null;
+    const prediction = store.getSnapshot().scrollPrediction;
+    if (
+      anchoredSpec &&
+      prediction?.stepKey === stepKey &&
+      !prediction.started
+    ) {
+      return;
+    }
     const measureTarget = () =>
       anchoredSpec
         ? highlightRect(anchoredSpec, opts)
@@ -940,7 +961,6 @@ function PopoverContent({
     let holding = true;
     let frame = 0;
     let stopWaiting: (() => void) | null = null;
-    const prediction = store.getSnapshot().scrollPrediction;
     if (
       anchoredSpec &&
       prediction?.stepKey === stepKey &&
@@ -1011,6 +1031,7 @@ function PopoverContent({
     fwGap,
     fwTopPadding,
     canSlide,
+    awaitingStart,
   ]);
 
   // refresh() re-places the card at once. It doesn't restart the step-entry hold: an app

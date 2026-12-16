@@ -874,6 +874,182 @@ describe('layout: "full-width" with a scrollToTarget that says what it will do',
   });
 });
 
+describe('layout: "full-width" with a scrollToTarget that returns a delay', () => {
+  // Step 1's target (a1) puts the card at 170. Step 2's (a2) is at 700; a 400px scroll puts
+  // the card at 360. Step 3's (a3) is at 400; a 50px scroll puts the card at 410. The app's
+  // scroll isn't run: the library never scrolls for these steps.
+  type Result = ReturnType<
+    NonNullable<CreateCoachmarksEngineArgs["scrollToTarget"]>
+  >;
+  const DELAYED = { distance: 400, duration: 200, delay: 300 };
+
+  async function driveThree(
+    results: { a2?: Result; a3?: Result } = {},
+    args: CreateCoachmarksEngineArgs = {},
+  ) {
+    const a1 = makeAnchor({ left: 350, top: 120, width: 60, height: 30 });
+    const a2 = makeAnchor({ left: 70, top: 700, width: 120, height: 40 });
+    const a3 = makeAnchor({ left: 70, top: 400, width: 120, height: 40 });
+    const onHighlightStarted = vi.fn();
+    const engine = fullWidthEngine(makeLaidOutDiv(BOUNDARY), {
+      spotlight: true,
+      onHighlightStarted,
+      scrollToTarget: (el) =>
+        el === a2
+          ? (results.a2 ?? DELAYED)
+          : el === a3
+            ? results.a3
+            : undefined,
+      ...args,
+    });
+    await act(async () => {
+      engine.drive([
+        { element: a1, popover: { title: "One" } },
+        { element: a2, popover: { title: "Two" } },
+        { element: a3, popover: { title: "Three" } },
+      ]);
+    });
+    await settle();
+    expect(cardPos().top).toBe("170px");
+    onHighlightStarted.mockClear();
+    return { engine, onHighlightStarted, a2 };
+  }
+  async function next(engine: EngineHandle) {
+    await act(async () => {
+      engine.moveNext();
+    });
+    await flushReact();
+  }
+  const title = () =>
+    card().querySelector(".coachmarks-popover-title")?.textContent;
+
+  it("holds the card where it was, with the new content, until the delay ends", async () => {
+    const { engine } = await driveThree();
+    await next(engine);
+    expect(title()).toBe("Two");
+    expect(cardPos().top).toBe("170px");
+    expect(isSliding()).toBe(false);
+    await wait(200);
+    expect(cardPos().top).toBe("170px");
+    await wait(150);
+    expect(cardPos().top).toBe("360px");
+    expect(isSliding()).toBe(true);
+  });
+
+  it("fires onHighlightStarted once, after the delay", async () => {
+    const { engine, onHighlightStarted } = await driveThree();
+    await next(engine);
+    await wait(200);
+    expect(onHighlightStarted).not.toHaveBeenCalled();
+    await wait(400);
+    expect(onHighlightStarted).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds, then slides from the old target to the new one, when the distance is 0", async () => {
+    const { engine } = await driveThree({
+      a2: { distance: 0, duration: 450, delay: 300 },
+    });
+    await next(engine);
+    await wait(200);
+    expect(cardPos().top).toBe("170px");
+    await wait(150);
+    expect(cardPos().top).toBe("760px");
+    expect(isSliding()).toBe(true);
+  });
+
+  it("drops the pending start when the step changes during the delay", async () => {
+    const { engine, onHighlightStarted } = await driveThree({
+      a3: { distance: 50, duration: 200, delay: 300 },
+    });
+    await next(engine);
+    await wait(150);
+    await next(engine);
+    expect(title()).toBe("Three");
+    expect(cardPos().top).toBe("170px");
+    // Step 2's start would have come here.
+    await wait(200);
+    expect(cardPos().top).toBe("170px");
+    expect(onHighlightStarted).not.toHaveBeenCalled();
+    await wait(150);
+    expect(cardPos().top).toBe("410px");
+    expect(onHighlightStarted).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies a later step's result with no delay at once", async () => {
+    const { engine } = await driveThree({
+      a3: { distance: 50, duration: 200 },
+    });
+    await next(engine);
+    await wait(150);
+    await next(engine);
+    expect(cardPos().top).toBe("410px");
+  });
+
+  it("cancels the pending start on destroy(), with no errors", async () => {
+    const errors = vi.spyOn(console, "error");
+    const { engine, onHighlightStarted } = await driveThree();
+    await next(engine);
+    await act(async () => {
+      engine.destroy();
+    });
+    await wait(400);
+    expect(onHighlightStarted).not.toHaveBeenCalled();
+    // This file's tests log React's act() warnings anyway; anything else is a failure.
+    const other = errors.mock.calls.filter(
+      ([msg]) => !String(msg).includes("not wrapped in act"),
+    );
+    expect(other).toEqual([]);
+  });
+
+  it("ignores a delay on the tour's first step", async () => {
+    const a2 = makeAnchor({ left: 70, top: 700, width: 120, height: 40 });
+    const engine = fullWidthEngine(makeLaidOutDiv(BOUNDARY), {
+      spotlight: true,
+      scrollToTarget: () => DELAYED,
+    });
+    await act(async () => {
+      engine.drive([{ element: a2, popover: { title: "Two" } }]);
+    });
+    await flushReact();
+    expect(cardPos().top).toBe("360px");
+  });
+
+  it("ignores a delay in highlight()", async () => {
+    const { engine, a2 } = await driveThree();
+    await act(async () => {
+      engine.highlight({ element: a2, popover: { title: "Two" } });
+    });
+    await flushReact();
+    expect(cardPos().top).toBe("360px");
+  });
+
+  const ignored: [string, unknown][] = [
+    ["not a number", Number.NaN],
+    ["negative", -5],
+    ["zero", 0],
+    ["a string", "300"],
+  ];
+  it.each(ignored)("ignores a delay that is %s", async (_name, delay) => {
+    const { engine } = await driveThree({
+      a2: { distance: 400, duration: 200, delay } as Result,
+    });
+    await next(engine);
+    // No timer or animation frame has run.
+    expect(cardPos().top).toBe("360px");
+  });
+
+  it("caps a delay at 2000ms", async () => {
+    const { engine } = await driveThree({
+      a2: { distance: 400, duration: 200, delay: 5000 },
+    });
+    await next(engine);
+    await wait(1850);
+    expect(cardPos().top).toBe("170px");
+    await wait(300);
+    expect(cardPos().top).toBe("360px");
+  });
+});
+
 describe('layout: "full-width" with entrance', () => {
   // a1's card goes below its spotlight at 120 + 30 + 6 + 14 = 170; a2's at
   // 400 + 40 + 6 + 14 = 460.
