@@ -1045,6 +1045,86 @@ describe('layout: "full-width" with a scrollToTarget that returns a delay', () =
     expect(new Set(await tops())).toEqual(new Set(["114px", "344px"]));
   });
 
+  it("hides a new spotlight until the delay ends, after a step with no target", async () => {
+    top2 = 700;
+    const a1 = makeAnchor({ left: 350, top: 120, width: 60, height: 30 });
+    const a2 = makeAnchor({ left: 70, top: 700, width: 120, height: 40 });
+    vi.spyOn(a2, "getBoundingClientRect").mockImplementation(
+      () => new DOMRect(70, top2, 120, 40),
+    );
+    const engine = fullWidthEngine(makeLaidOutDiv(BOUNDARY), {
+      spotlight: true,
+      perch: <span />,
+      scrollToTarget: (el) => (el === a2 ? DELAYED : undefined),
+    });
+    await act(async () => {
+      engine.drive([
+        { element: a1, popover: { title: "One" } },
+        { popover: { position: "center", title: "Two" } },
+        { element: a2, popover: { title: "Three" } },
+      ]);
+    });
+    await settle();
+    await next(engine);
+    await settle();
+    expect(spot()).toBeNull();
+    const centered = cardPos().top;
+
+    // Every state a spotlight is drawn in from here on: "hidden", or its top when visible.
+    const drawn: string[] = [];
+    const stateOf = (style: string) =>
+      /opacity: 0/.test(style)
+        ? "hidden"
+        : (/top: ([^;]+);/.exec(style)?.[1] ?? "");
+    const observer = new MutationObserver((records) => {
+      for (const r of records) {
+        const el = r.target as HTMLElement;
+        if (r.type === "attributes" && el.matches(".coachmarks-outline-ring")) {
+          drawn.push(stateOf(r.oldValue ?? ""));
+        }
+        for (const n of r.addedNodes) {
+          const ring =
+            n instanceof HTMLElement
+              ? n.matches(".coachmarks-outline-ring")
+                ? n
+                : n.querySelector<HTMLElement>(".coachmarks-outline-ring")
+              : null;
+          if (ring) drawn.push("added");
+        }
+      }
+    });
+    observer.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributeFilter: ["style"],
+      attributeOldValue: true,
+    });
+
+    await next(engine);
+    const perch = screen.getByTestId("coachmarks-spotlight-perch");
+    expect(spot()?.style.opacity).toBe("0");
+    expect(perch.style.opacity).toBe("0");
+    expect(gliding()).toBe(false);
+    expect(cardPos().top).toBe(centered);
+    await wait(200);
+    expect(spot()?.style.opacity).toBe("0");
+    expect(cardPos().top).toBe(centered);
+    await wait(150);
+    // Appears in place, where the scroll will leave the target, with the card.
+    expect(spot()?.style.opacity).toBe("");
+    expect(spotTop()).toBe("294px");
+    expect(perch.style.opacity).toBe("");
+    expect(cardPos().top).toBe("360px");
+
+    await flushReact();
+    observer.disconnect();
+    drawn.push(stateOf(spot()?.getAttribute("style") ?? ""));
+    // It was never visible anywhere but where it appears.
+    expect(new Set(drawn.filter((d) => d !== "added"))).toEqual(
+      new Set(["hidden", "294px"]),
+    );
+  });
+
   it("shows the spotlight at once on the tour's first step", async () => {
     top2 = 700;
     const a2 = makeAnchor({ left: 70, top: 700, width: 120, height: 40 });

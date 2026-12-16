@@ -60,6 +60,7 @@ Everything after the start is today's code path.
 - `src/outline-ring.tsx`, the spotlight only:
   - Keep the last rect actually rendered, in a ref updated whenever a rect is committed.
   - **Hold from step entry:** when the engine has `scrollToTarget`, the layout is full-width, this isn't the first step shown (there's a last rect), and either `predictionFor` isn't this step's key yet or this step's prediction hasn't `started`: render the held rect. Don't render the measured rect for the new target, don't set `--moving`, and don't start `afterTransitions`. Decide this during render from store state, not in an effect, so the first render of the new step already shows the held rect.
+  - **No previous rect** (a new ring, for example after a step with no target): while this step's prediction hasn't `started`, render the ring and the perch hidden (`opacity: 0`) at the predicted rect, with no `--moving`. When it starts, they appear there, in place. A hidden rect doesn't count as the last rect.
   - **When `predictionFor` is this step's key with no prediction** (the app returned nothing usable): stop holding and behave as today.
   - **When the prediction has `started`:** today's `held` path: the predicted rect, `--moving` set at that point so the glide starts at takeoff, `afterTransitions(ringEl, duration, ...)`, then release.
   - The perch is positioned from the ring's numbers, so it holds and starts with no separate change. Check it in a test.
@@ -76,6 +77,7 @@ Everything after the start is today's code path.
 - `onHighlightStarted` fires after the start, once.
 - **First step / `highlight()`:** a returned `delay` is ignored; the step appears as today.
 - **No usable result** (the callback returns nothing) in an engine with `scrollToTarget`: the hold ends as soon as the effect has run; behavior is today's.
+- **A step with no target, then a delayed step:** the new spotlight and perch are hidden during the delay, never visible at the target before the start, and appear at the predicted rect when it starts.
 - **A second step during the delay:** the first start never fires, and neither does the first step's `onHighlightStarted`; the second step's result applies; the spotlight doesn't flash the first step's target.
 - **Zero distance:** `{ distance: 0, duration: 450, delay: 300 }` holds for 300ms, then the spotlight and card glide from the old target to the new one.
 - `destroy()` during the delay: no errors, no late state updates.
