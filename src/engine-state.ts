@@ -75,6 +75,9 @@ export interface EngineLiveState {
   /** `layout: "full-width"`: what the current step's `scrollToTarget` said it would do, or
    *  null when it said nothing. Cleared on every step entry. */
   scrollPrediction?: ScrollPrediction | null;
+  /** `layout: "full-width"`: the `stepKey` whose `scrollToTarget` result has been handled,
+   *  with or without a prediction. Null from step entry until then. */
+  predictionFor?: string | null;
   /** `entrance`: "pending" from `drive()` until the full-width card is first placed (the
    *  card and the spotlight are hidden), then "running" until the card's entrance
    *  animation ends. Null when there is no entrance. */
@@ -97,6 +100,10 @@ export interface ScrollPrediction {
   stepKey: string;
   distance: number;
   duration: number;
+  /** How long to hold before moving, in ms (0 for no hold). */
+  delay: number;
+  /** False while the hold is on. The spotlight and the card move only once it's true. */
+  started: boolean;
   before: Highlight;
 }
 

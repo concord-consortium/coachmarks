@@ -164,6 +164,13 @@ export interface ScrollToTargetResult {
   distance: number;
   /** How long the scroll takes, in ms. 0 for a scroll that is instant or not done. */
   duration: number;
+  /** How long the spotlight, its perch and the card wait before they move to the new step,
+   *  in ms. They hold where the previous step left them, then glide all at once. The card
+   *  shows the new step's content at once. Your own scroll should start after the same
+   *  delay; the library doesn't start or cancel it. `layout: "full-width"` only. Ignored
+   *  when it isn't a finite number above 0, and on a tour's first step and in
+   *  `highlight()`. Capped at 2000. */
+  delay?: number;
 }
 
 export interface EngineOptions {
@@ -255,7 +262,11 @@ export interface EngineOptions {
    *  nothing, and a step's card instead waits for its target to stop moving (up to 1s)
    *  before it is placed, so the scroll should finish within that time. Other layouts ignore
    *  the return value. In any layout, a return value that isn't `{ distance, duration }` is
-   *  ignored. */
+   *  ignored.
+   *
+   *  Add `delay` to the result to hold the spotlight and the card for that long first; see
+   *  `ScrollToTargetResult.delay`. Then start your scroll after the delay, and cancel it
+   *  yourself if the step changes (`onDeselected`) or the tour ends (`onDestroyed`). */
   scrollToTarget?:
     | ((el: HTMLElement, ctx: ScrollToTargetContext) => void)
     // Two function types: only one whose return type is exactly `void` accepts a callback

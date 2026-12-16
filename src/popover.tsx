@@ -85,6 +85,17 @@ const SETTLE_CAP_MS = 1000;
 // Fallback for removing the sliding class when no transitionend arrives (e.g. the card
 // didn't move). A longer slide set by the app waits for that slide instead.
 const SLIDE_CLEAR_MS = 1000;
+/** The longest `delay` a `scrollToTarget` result can ask for, so a bad value can't freeze a
+ *  tour. */
+const MAX_DELAY_MS = 2000;
+
+/** A `scrollToTarget` result's `delay`, or 0 when it isn't a finite number above 0. */
+function usableDelay(delay: unknown): number {
+  return typeof delay === "number" && Number.isFinite(delay) && delay > 0
+    ? Math.min(delay, MAX_DELAY_MS)
+    : 0;
+}
+
 /** Ends the entrance if its animationend never comes (e.g. no theme CSS is loaded). A
  *  longer animation set by the app waits for that animation instead. */
 const ENTRANCE_CLEAR_MS = 1000;
@@ -763,6 +774,13 @@ function PopoverContent({
   // The step `scrollToTarget` was last called for. A change in the reduced-motion setting
   // re-runs the effect below within the step; the app's scroll isn't repeated for it.
   const scrolledToTargetFor = useRef<string | null>(null);
+  // The delay's timer. Cleared on a step change or unmount, not when the effect below
+  // re-runs within the step (it doesn't call scrollToTarget again then).
+  const startTimer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    void stepKey;
+    return () => window.clearTimeout(startTimer.current);
+  }, [stepKey]);
   // The app's own scroll (`scrollToTarget`), in place of the one above. Only the primary
   // popover calls it, once per step, for the step's main target; companion popovers aren't
   // scrolled into view. It waits for the popover element, so getPopover() returns it: on
@@ -780,21 +798,44 @@ function PopoverContent({
       smooth: (opts.smoothScroll ?? true) && !prefersReducedMotion,
       getPopover: () => popoverElRef.current,
     });
+    if (!before) return;
     // A return that isn't `{ distance, duration }` with both finite is ignored: the `=> void`
-    // type lets any value through.
+    // type lets any value through. Either way, the spotlight learns the result was handled.
     if (
-      before &&
-      result &&
-      Number.isFinite(result.distance) &&
-      Number.isFinite(result.duration)
+      !result ||
+      !Number.isFinite(result.distance) ||
+      !Number.isFinite(result.duration)
     ) {
-      const prediction: ScrollPrediction = {
-        stepKey,
-        distance: result.distance,
-        duration: Math.max(0, result.duration),
-        before,
-      };
-      store.setState((prev) => ({ ...prev, scrollPrediction: prediction }));
+      store.setState((prev) => ({ ...prev, predictionFor: stepKey }));
+      return;
+    }
+    // A delay needs a previous position to hold: none on the first step placed since
+    // drive() or highlight().
+    const placedBefore =
+      fullWidthPlaceRef.current?.stepKey.startsWith(`${seqId}:`) ?? false;
+    const delay = placedBefore ? usableDelay(result.delay) : 0;
+    const prediction: ScrollPrediction = {
+      stepKey,
+      distance: result.distance,
+      duration: Math.max(0, result.duration),
+      delay,
+      started: delay === 0,
+      before,
+    };
+    store.setState((prev) => ({
+      ...prev,
+      scrollPrediction: prediction,
+      predictionFor: stepKey,
+    }));
+    if (delay > 0) {
+      // The one shared start: the card and the spotlight both move when `started` flips.
+      startTimer.current = window.setTimeout(() => {
+        store.setState((prev) =>
+          prev.scrollPrediction === prediction && !prev.destroyed
+            ? { ...prev, scrollPrediction: { ...prediction, started: true } }
+            : prev,
+        );
+      }, delay);
     }
   }, [activeIndex, prefersReducedMotion, seqId, popoverEl]);
 

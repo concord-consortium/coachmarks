@@ -29,3 +29,20 @@ describe("scrollToTarget's type", () => {
     expect(forms).toHaveLength(5);
   });
 });
+
+// Asks the library to hold its moves for a while first.
+const delayForms: CreateCoachmarksEngineArgs[] = [
+  { scrollToTarget: () => ({ distance: 0, duration: 450, delay: 300 }) },
+  {
+    scrollToTarget: (el, ctx) =>
+      ctx.smooth
+        ? { distance: el.offsetTop, duration: 450, delay: 300 }
+        : undefined,
+  },
+];
+
+describe("scrollToTarget's type with delay", () => {
+  it("accepts a result with delay", () => {
+    expect(delayForms).toHaveLength(2);
+  });
+});
