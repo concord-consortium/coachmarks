@@ -4,6 +4,7 @@ import {
   type CSSProperties,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -132,8 +133,11 @@ function OutlineRing({
   // straight to where the target will be, and stays there (still measuring underneath)
   // until the scroll and the glide have ended. Then it shows the measured rect, at once.
   const prediction = useStore(store, (s) => s.scrollPrediction ?? null);
+  // A prediction with a `delay` is used only once it has started.
   const predicted =
-    isSpotlight && prediction?.stepKey === stepKey ? prediction : null;
+    isSpotlight && prediction?.stepKey === stepKey && prediction.started
+      ? prediction
+      : null;
   const [released, setReleased] = useState<ScrollPrediction | null>(null);
   const held = predicted != null && released !== predicted;
   useEffect(() => {
@@ -186,7 +190,31 @@ function OutlineRing({
     return autoUpdate(target, ringEl, measure);
   }, [target, refreshTick, ringEl, specDep, opts, isSpotlight]);
 
-  const shown = held && predicted ? predictedHighlight(predicted) : rect;
+  // Full width with scrollToTarget: from step entry until the step's prediction has started
+  // (or the popover reports that there is none), the spotlight stays where the previous
+  // step left it. Decided during render, so the new step's first render already holds.
+  const predictionFor = useStore(store, (s) => s.predictionFor ?? null);
+  const mayHold = useStore(
+    store,
+    (s) =>
+      isSpotlight && s.fullWidthBoundary != null && !!s.options.scrollToTarget,
+  );
+  // The rect last drawn, kept across steps. Null until the ring has drawn one.
+  const lastShown = useRef<Highlight | null>(null);
+  const holding =
+    mayHold &&
+    lastShown.current != null &&
+    (predictionFor !== stepKey ||
+      (prediction?.stepKey === stepKey && !prediction.started));
+
+  const shown = holding
+    ? lastShown.current
+    : held && predicted
+      ? predictedHighlight(predicted)
+      : rect;
+  useLayoutEffect(() => {
+    if (shown) lastShown.current = shown;
+  });
   if (!shown) return null;
 
   const perch = isSpotlight ? (opts.perch ?? null) : null;

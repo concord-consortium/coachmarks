@@ -877,7 +877,9 @@ describe('layout: "full-width" with a scrollToTarget that says what it will do',
 describe('layout: "full-width" with a scrollToTarget that returns a delay', () => {
   // Step 1's target (a1) puts the card at 170. Step 2's (a2) is at 700; a 400px scroll puts
   // the card at 360. Step 3's (a3) is at 400; a 50px scroll puts the card at 410. The app's
-  // scroll isn't run: the library never scrolls for these steps.
+  // scroll isn't run: the library never scrolls for these steps, so a test moves a2 itself.
+  // The spotlight (6px padding) is at 114 on step 1, 694 on a2 before the scroll, 294 on a2
+  // after it, and 344 on a3 after its scroll.
   type Result = ReturnType<
     NonNullable<CreateCoachmarksEngineArgs["scrollToTarget"]>
   >;
@@ -888,7 +890,11 @@ describe('layout: "full-width" with a scrollToTarget that returns a delay', () =
     args: CreateCoachmarksEngineArgs = {},
   ) {
     const a1 = makeAnchor({ left: 350, top: 120, width: 60, height: 30 });
+    top2 = 700;
     const a2 = makeAnchor({ left: 70, top: 700, width: 120, height: 40 });
+    vi.spyOn(a2, "getBoundingClientRect").mockImplementation(
+      () => new DOMRect(70, top2, 120, 40),
+    );
     const a3 = makeAnchor({ left: 70, top: 400, width: 120, height: 40 });
     const onHighlightStarted = vi.fn();
     const engine = fullWidthEngine(makeLaidOutDiv(BOUNDARY), {
@@ -922,6 +928,145 @@ describe('layout: "full-width" with a scrollToTarget that returns a delay', () =
   }
   const title = () =>
     card().querySelector(".coachmarks-popover-title")?.textContent;
+  let top2 = 700;
+  async function scrollTo(top: number) {
+    top2 = top;
+    await act(async () => {
+      window.dispatchEvent(new Event("scroll"));
+    });
+    await flushReact();
+  }
+  const spot = () =>
+    document.querySelector<HTMLElement>(".coachmarks-outline-ring--spotlight");
+  const spotTop = () => spot()?.style.top;
+  const gliding = () =>
+    spot()?.classList.contains("coachmarks-outline-ring--moving") ?? false;
+  /** Every `top` `el` is drawn at from now on, including ones replaced in the same frame. */
+  function recordTops(el: HTMLElement) {
+    const tops: string[] = [];
+    const observer = new MutationObserver((records) => {
+      for (const r of records) {
+        tops.push(/top: ([^;]+);/.exec(r.oldValue ?? "")?.[1] ?? "");
+      }
+    });
+    observer.observe(el, {
+      attributeFilter: ["style"],
+      attributeOldValue: true,
+    });
+    return async () => {
+      await flushReact();
+      for (const r of observer.takeRecords()) {
+        tops.push(/top: ([^;]+);/.exec(r.oldValue ?? "")?.[1] ?? "");
+      }
+      observer.disconnect();
+      return [...tops, el.style.top];
+    };
+  }
+
+  it("holds the spotlight and the perch from the step's first render until the delay ends", async () => {
+    const { engine } = await driveThree({}, { perch: <span /> });
+    const perch = screen.getByTestId("coachmarks-spotlight-perch");
+    expect(spotTop()).toBe("114px");
+    const spotTops = recordTops(spot() as HTMLElement);
+    const perchTops = recordTops(perch);
+    await next(engine);
+    expect(spotTop()).toBe("114px");
+    expect(perch.style.top).toBe("114px");
+    await wait(200);
+    expect(spotTop()).toBe("114px");
+    expect(perch.style.top).toBe("114px");
+    // The step's own target, or the scroll, can't move it during the hold.
+    await scrollTo(650);
+    expect(spotTop()).toBe("114px");
+    // Never the new target's rect, not even for one render.
+    expect(new Set(await spotTops())).toEqual(new Set(["114px"]));
+    expect(new Set(await perchTops())).toEqual(new Set(["114px"]));
+  });
+
+  it("starts the spotlight, the perch and the card together when the delay ends", async () => {
+    const { engine } = await driveThree({}, { perch: <span /> });
+    const perch = screen.getByTestId("coachmarks-spotlight-perch");
+    await next(engine);
+    await wait(250);
+    expect(spotTop()).toBe("114px");
+    expect(cardPos().top).toBe("170px");
+    await wait(100);
+    expect(spotTop()).toBe("294px");
+    expect(gliding()).toBe(true);
+    expect(perch.style.top).toBe("294px");
+    expect(perch.classList.contains("coachmarks-outline-ring--moving")).toBe(
+      true,
+    );
+    expect(cardPos().top).toBe("360px");
+    expect(isSliding()).toBe(true);
+  });
+
+  it("doesn't follow the target until the delay and the scroll have ended", async () => {
+    const { engine } = await driveThree();
+    await next(engine);
+    await wait(350);
+    // The app's scroll, under way.
+    await scrollTo(500);
+    expect(spotTop()).toBe("294px");
+    expect(cardPos().top).toBe("360px");
+    await scrollTo(300);
+    // Released after the scroll (200ms) and the glides: then it follows again.
+    await wait(400);
+    expect(gliding()).toBe(false);
+    await scrollTo(250);
+    expect(spotTop()).toBe("244px");
+    expect(cardPos().top).toBe("310px");
+  });
+
+  it("holds the spotlight, then glides from the old target to the new one, when the distance is 0", async () => {
+    const { engine } = await driveThree({
+      a2: { distance: 0, duration: 450, delay: 300 },
+    });
+    await next(engine);
+    await wait(200);
+    expect(spotTop()).toBe("114px");
+    await wait(150);
+    expect(spotTop()).toBe("694px");
+    expect(gliding()).toBe(true);
+  });
+
+  it("doesn't show step 2's target when step 3 comes during the delay", async () => {
+    const { engine } = await driveThree({
+      a3: { distance: 50, duration: 200, delay: 300 },
+    });
+    const tops = recordTops(spot() as HTMLElement);
+    await next(engine);
+    await wait(150);
+    await next(engine);
+    await wait(200);
+    expect(spotTop()).toBe("114px");
+    await wait(150);
+    expect(spotTop()).toBe("344px");
+    expect(new Set(await tops())).toEqual(new Set(["114px", "344px"]));
+  });
+
+  it("shows the spotlight at once on the tour's first step", async () => {
+    top2 = 700;
+    const a2 = makeAnchor({ left: 70, top: 700, width: 120, height: 40 });
+    const engine = fullWidthEngine(makeLaidOutDiv(BOUNDARY), {
+      spotlight: true,
+      scrollToTarget: () => DELAYED,
+    });
+    await act(async () => {
+      engine.drive([{ element: a2, popover: { title: "Two" } }]);
+    });
+    await flushReact();
+    expect(spotTop()).toBe("294px");
+  });
+
+  it("stops holding the spotlight at once when scrollToTarget returns nothing", async () => {
+    const { engine } = await driveThree(
+      {},
+      { scrollToTarget: () => undefined },
+    );
+    await next(engine);
+    expect(spotTop()).toBe("694px");
+  });
 
   it("holds the card where it was, with the new content, until the delay ends", async () => {
     const { engine } = await driveThree();
