@@ -207,9 +207,13 @@ function OutlineRing({
     mayHold &&
     lastShown.current != null &&
     (predictionFor !== stepKey || awaitingStart);
-  // With nothing to hold (a new ring, e.g. after a step with no target), a delayed step's
+  // With nothing to hold (a new ring, e.g. after a step with no target), the spotlight is
+  // hidden until the step's result is known and any delay has ended. A delayed step's
   // spotlight is hidden where the prediction puts it, and appears there when it starts.
-  const hiddenUntilStart = awaitingStart && !holding;
+  const hiddenUntilStart =
+    mayHold &&
+    lastShown.current == null &&
+    (predictionFor !== stepKey || awaitingStart);
 
   const shown = holding
     ? lastShown.current

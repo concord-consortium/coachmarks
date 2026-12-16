@@ -1196,6 +1196,79 @@ describe('layout: "full-width" with a scrollToTarget that returns a delay', () =
     );
   });
 
+  it("keeps a new spotlight hidden when the next step comes during its delay", async () => {
+    // A step with no target, then a2 (delayed), then a3 (delayed) during a2's delay. a2's
+    // target is skipped: the spotlight must never show it, and first appears at a3's
+    // predicted rect (344).
+    const a1 = makeAnchor({ left: 350, top: 120, width: 60, height: 30 });
+    const a2 = makeAnchor({ left: 70, top: 700, width: 120, height: 40 });
+    const a3 = makeAnchor({ left: 70, top: 400, width: 120, height: 40 });
+    const engine = fullWidthEngine(makeLaidOutDiv(BOUNDARY), {
+      spotlight: true,
+      perch: <span />,
+      scrollToTarget: (el) =>
+        el === a2
+          ? DELAYED
+          : el === a3
+            ? { distance: 50, duration: 200, delay: 300 }
+            : undefined,
+    });
+    await act(async () => {
+      engine.drive([
+        { element: a1, popover: { title: "One" } },
+        { popover: { position: "center", title: "Two" } },
+        { element: a2, popover: { title: "Three" } },
+        { element: a3, popover: { title: "Four" } },
+      ]);
+    });
+    await settle();
+    await next(engine);
+    await settle();
+    expect(spot()).toBeNull();
+
+    // Every state a spotlight is drawn in from here on: "hidden", or its top when visible.
+    const drawn: string[] = [];
+    const stateOf = (style: string) =>
+      /opacity: 0/.test(style)
+        ? "hidden"
+        : (/top: ([^;]+);/.exec(style)?.[1] ?? "");
+    const observer = new MutationObserver((records) => {
+      for (const r of records) {
+        const el = r.target as HTMLElement;
+        if (r.type === "attributes" && el.matches(".coachmarks-outline-ring")) {
+          drawn.push(stateOf(r.oldValue ?? ""));
+        }
+      }
+    });
+    observer.observe(document.body, {
+      subtree: true,
+      attributeFilter: ["style"],
+      attributeOldValue: true,
+    });
+
+    await next(engine);
+    expect(spot()?.style.opacity).toBe("0");
+    await wait(150);
+    await next(engine);
+    expect(title()).toBe("Four");
+    const perch = screen.getByTestId("coachmarks-spotlight-perch");
+    expect(spot()?.style.opacity).toBe("0");
+    expect(perch.style.opacity).toBe("0");
+    await wait(200);
+    expect(spot()?.style.opacity).toBe("0");
+    await wait(150);
+    expect(spot()?.style.opacity).toBe("");
+    expect(spotTop()).toBe("344px");
+    expect(perch.style.opacity).toBe("");
+    expect(cardPos().top).toBe("410px");
+
+    await flushReact();
+    observer.disconnect();
+    drawn.push(stateOf(spot()?.getAttribute("style") ?? ""));
+    // Hidden until it appears at a3's predicted rect: never visible anywhere else.
+    expect(new Set(drawn)).toEqual(new Set(["hidden", "344px"]));
+  });
+
   it("lets a glide and a slide in progress go on during the delay", async () => {
     const { engine } = await driveThree(
       {
