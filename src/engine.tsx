@@ -148,6 +148,10 @@ export function createCoachmarksEngine(
     const s = store.getSnapshot();
     const step = s.steps[index];
     if (!step) return;
+    // Each entry fires onHighlightStarted once, also a return to the step that fired last
+    // (Back before the step between was placed, e.g. during its delay). A degrade isn't an
+    // entry, so it still doesn't re-fire.
+    firedHighlightKey = null;
     // Resolve selector targets to live elements before storing: the render layer
     // (popover.tsx / outline-ring.tsx) only ever sees element-anchored or viewport
     // specs. `currentStep` keeps the authored step (selectors intact); `currentPopovers`

@@ -52,6 +52,7 @@ Everything after the start is today's code path.
   - While `predictionFor` isn't yet this step's key (the `scrollToTarget` effect hasn't run), also keep the card put, as it already effectively does today.
   - The card's content already updates at once; leave that alone.
   - `onHighlightStarted` keeps firing after placement, so it comes after the start with no extra change. Confirm with a test.
+  - The engine's "already fired for this step" latch (`firedHighlightKey`) is reset in `enterStep`. Otherwise a Back during the next step's delay returns to a step whose key the latch still holds (the step between never fired), and the return gets no `onHighlightStarted`. A gated degrade doesn't go through `enterStep`, so it still doesn't re-fire.
 
 **Estimated diff size**: ~25 lines.
 
@@ -77,7 +78,7 @@ Everything after the start is today's code path.
 - **The hold from step entry:** with `delay: 300`, the spotlight's very first render of the new step shows the previous step's rect (assert the first committed render, not just a later one), and so does the perch. The card shows the new content but keeps its position.
 - **One start:** at 300ms the card and the spotlight move in the same render (both reflect `started` together); before 300ms, neither has moved.
 - **Release timing:** release does **not** happen before `delay + duration`; it happens after `afterTransitions`' transition timeout (computed from the element's CSS transitions, so it may be longer than `duration`). Don't assert an exact release time.
-- `onHighlightStarted` fires after the start, once.
+- `onHighlightStarted` fires after the start, once. A Back during the delay fires it again for the step returned to.
 - **First step / `highlight()`:** a returned `delay` is ignored; the step appears as today.
 - **No usable result** (the callback returns nothing) in an engine with `scrollToTarget`: the hold ends as soon as the effect has run; behavior is today's.
 - **A glide and a slide in progress:** a delayed step that starts during the last step's glide and slide keeps their classes on, so they go on (jsdom can't show the motion itself), and the held positions are the last step's. When the delay ends, they move to the new step.

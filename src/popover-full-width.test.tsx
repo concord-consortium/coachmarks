@@ -1358,6 +1358,22 @@ describe('layout: "full-width" with a scrollToTarget that returns a delay', () =
     expect(isSliding()).toBe(true);
   });
 
+  it("fires onHighlightStarted again on a Back to the last step during the delay", async () => {
+    const { engine, onHighlightStarted } = await driveThree();
+    await next(engine);
+    await wait(100);
+    await act(async () => {
+      engine.movePrevious();
+    });
+    await settle();
+    expect(title()).toBe("One");
+    expect(cardPos().top).toBe("170px");
+    expect(onHighlightStarted).toHaveBeenCalledTimes(1);
+    // Step 2 never started, so it never fires.
+    await wait(300);
+    expect(onHighlightStarted).toHaveBeenCalledTimes(1);
+  });
+
   it("drops the pending start when the step changes during the delay", async () => {
     const { engine, onHighlightStarted } = await driveThree({
       a3: { distance: 50, duration: 200, delay: 300 },
