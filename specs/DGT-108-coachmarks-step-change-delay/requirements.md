@@ -6,7 +6,7 @@
 **Builds on**: [DGT-106 spec](../DGT-106-coachmarks-datagoat-tour-support/requirements.md), in particular `scrollToTarget` and its `{ distance, duration }` result
 **Design reference**: DataGOAT prototype, `concord-consortium/demos`, branch `datagoat`, commit [`c2b3263`](https://github.com/concord-consortium/demos/blob/c2b326348689/index.html), `index.html`, `jumpToStep` (~10874-10920)
 **Implementation Spec**: [implementation.md](implementation.md)
-**Status**: **In Development**
+**Status**: **In Review**
 
 ## Overview
 

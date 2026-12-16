@@ -2,7 +2,7 @@
 
 **Jira**: https://concord-consortium.atlassian.net/browse/DGT-108
 **Requirements Spec**: [requirements.md](requirements.md)
-**Status**: **In Development**
+**Status**: **In Review**
 
 ## Architecture summary
 
