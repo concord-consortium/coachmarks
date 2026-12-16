@@ -287,6 +287,42 @@ engine.drive([
   },
   ```
 
+  Add `delay` (ms) to hold the spotlight, its perch and the card where the previous step
+  left them for that long, then start them together. DataGOAT uses it to let its goat
+  crouch before it jumps to the next target. The card shows the new step's content at
+  once. `distance` and `duration` mean what they mean without a delay.
+
+  - The library delays only its own spotlight, perch and card. **Your scroll is yours to
+    time:** measure the distance when `scrollToTarget` is called, then start the scroll
+    after the same delay, with your own timer. The two start at about the same moment, not
+    in a guaranteed same frame.
+  - **Cancel your pending or running scroll yourself** when the step changes or the tour
+    ends: in `onDeselected` (it fires whenever a step is left, including for a step with no
+    target, which makes no `scrollToTarget` call), on your next `scrollToTarget` call, and
+    in `onDestroyed`.
+  - `delay` is ignored on a tour's first step and in `highlight()`, where there is no
+    previous position to hold. Don't return one there; start your scroll at once.
+  - It's ignored when it isn't a finite number above 0, and capped at 2000. The library
+    honors it under `prefers-reduced-motion` and `animate: false`; whether to ask for one
+    then is up to you (`smooth` is false under reduced motion).
+  - A new step during the delay drops the pending start; that step's own result decides
+    what happens next. `onHighlightStarted` fires after the delay, once the card is placed.
+
+  ```ts
+  let pending = 0;
+  const cancelScroll = () => window.clearTimeout(pending); // and stop a running scroll
+  // engine options:
+  onDeselected: cancelScroll,
+  onDestroyed: cancelScroll,
+  scrollToTarget: (el, { smooth }) => {
+    cancelScroll();
+    const distance = howFarToScroll(el);
+    const delay = smooth && !isFirstStep ? 300 : 0;
+    pending = window.setTimeout(() => scrollColumnBy(distance, smooth ? 420 : 0), delay);
+    return { distance, duration: smooth ? 420 : 0, ...(delay ? { delay } : {}) };
+  },
+  ```
+
   Return nothing, and the full-width card instead waits for the target to stop moving, up
   to 1 second, before it is placed, so finish the scroll within that time. Other layouts
   ignore the return value.
@@ -402,7 +438,7 @@ Returns an `EngineHandle`. All options are optional.
 - `allowClose?: boolean` — allow close via button or Escape. Default `true`.
 - `animate?: boolean` — `false` disables popover animations.
 - `smoothScroll?: boolean` — smooth `scrollIntoView`. Default `true`. Forced to `auto` under `prefers-reduced-motion: reduce`.
-- `scrollToTarget?: (el, { smooth, getPopover }) => { distance, duration } | void` — replace the step-entry scroll with your own. Called for the primary popover's target only; companion popovers in a group step aren't scrolled when it's set. With `layout: "full-width"`, return the scroll you are about to do, so the spotlight and the card move with it. See [Full-width tours with a spotlight](#full-width-tours-with-a-spotlight).
+- `scrollToTarget?: (el, { smooth, getPopover }) => { distance, duration, delay? } | void` — replace the step-entry scroll with your own. Called for the primary popover's target only; companion popovers in a group step aren't scrolled when it's set. With `layout: "full-width"`, return the scroll you are about to do, so the spotlight and the card move with it. Add `delay` (ms) to hold them that long first; you then start your scroll after the delay and cancel it yourself if the step changes or the tour ends. `delay` is ignored on a tour's first step and in `highlight()`. See [Full-width tours with a spotlight](#full-width-tours-with-a-spotlight).
 - `popoverOffset?: number` — distance (px) between anchor and popover. Default `10`.
 - `draggable?: boolean` — allow pointer drag on anchored popovers. Default `true`. A draggable popover sets `touch-action: none`, so a pan or pinch-zoom that starts on it drags the popover instead.
 
