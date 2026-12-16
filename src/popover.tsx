@@ -49,7 +49,7 @@ import {
 } from "./page-block";
 import { renderProgressText } from "./progress-text";
 import { scrollTargetIntoView } from "./scroll-into-view";
-import { type Store, useStore } from "./store";
+import { type Store, useStore, useSyncState } from "./store";
 import {
   afterTransitions,
   animationTimeout,
@@ -890,15 +890,18 @@ function PopoverContent({
     return Math.max(0, boundaryEl.getBoundingClientRect().width - 2 * fwInset);
   }, [boundaryEl, boundaryResizeTick, fwInset]);
 
-  // The current placement, and the step it was made for.
-  const [fullWidthPlace, setFullWidthPlace] = useState<{
+  // The current placement, and the step it was made for. Kept with `useSyncState`, not
+  // `useState`: when the spotlight moves to a predicted rect (an engine store update), the
+  // card placed in the same task then moves in the same frame, not one frame later.
+  const [fullWidthPlace, setFullWidthPlace] = useSyncState<{
     result: FullWidthPlacement;
     stepKey: string;
   } | null>(null);
   const fullWidthPlaceRef = useRef(fullWidthPlace);
   fullWidthPlaceRef.current = fullWidthPlace;
   const fullWidthPlacedFor = fullWidthPlace?.stepKey ?? null;
-  const [sliding, setSliding] = useState(false);
+  // Same as the placement, so the slide class arrives with the new position.
+  const [sliding, setSliding] = useSyncState(false);
   const canSlide = !prefersReducedMotion && opts.animate !== false;
   // Re-places the card at once, once the step's hold is over; refresh() calls it.
   const placeNowRef = useRef<(() => void) | null>(null);
@@ -1070,7 +1073,7 @@ function PopoverContent({
       transitionTimeout(popoverEl, SLIDE_CLEAR_MS),
     );
     return () => window.clearTimeout(t);
-  }, [sliding, popoverEl]);
+  }, [sliding, popoverEl, setSliding]);
 
   // `entrance`: the card and the spotlight are hidden while it's "pending". Once the card
   // is placed for the current step, it starts: a layout effect, so the store update renders

@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 
 export interface Store<T> {
   getSnapshot(): T;
@@ -38,4 +38,25 @@ export function useStore<T, S>(store: Store<T>, selector: (state: T) => S): S {
     () => selector(store.getSnapshot()),
     () => selector(store.getSnapshot()),
   );
+}
+
+/**
+ * Like `useState`, but kept in a store read with `useSyncExternalStore`, so an update
+ * renders at the same priority as an engine store update. Two updates made in the same
+ * task, one to each, then reach the screen in the same frame. With `useState`, an update
+ * made in an effect renders in a later task, and the browser can paint in between.
+ */
+export function useSyncState<T>(
+  initial: T,
+): [T, (update: T | ((prev: T) => T)) => void] {
+  const storeRef = useRef<Store<T> | null>(null);
+  if (!storeRef.current) storeRef.current = createStore(initial);
+  const store = storeRef.current;
+  const value = useStore(store, (s) => s);
+  const setRef = useRef((update: T | ((prev: T) => T)) =>
+    store.setState((prev) =>
+      typeof update === "function" ? (update as (prev: T) => T)(prev) : update,
+    ),
+  );
+  return [value, setRef.current];
 }

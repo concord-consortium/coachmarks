@@ -60,6 +60,28 @@ async function wait(ms: number) {
 /** Long enough for an unmoving target to settle (3 stable frames) and the card to place. */
 const settle = () => wait(150);
 
+/** Runs `fn` as a browser task would, outside act(), then lets only microtasks run: no
+ *  other task, so no chance for the browser to paint. Returns where the spotlight and the
+ *  card are drawn then. */
+async function inOneTask(fn: () => void) {
+  const g = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const before = g.IS_REACT_ACT_ENVIRONMENT;
+  g.IS_REACT_ACT_ENVIRONMENT = false;
+  try {
+    fn();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    return {
+      spot: document.querySelector<HTMLElement>(
+        ".coachmarks-outline-ring--spotlight",
+      )?.style.top,
+      card: screen.getByTestId("coachmarks-popover").style.top,
+    };
+  } finally {
+    g.IS_REACT_ACT_ENVIRONMENT = before;
+    await flushReact();
+  }
+}
+
 async function fireResize(el: Element) {
   await act(async () => {
     for (const o of [...observers]) o.fire(el);
@@ -713,6 +735,12 @@ describe('layout: "full-width" with a scrollToTarget that says what it will do',
     expect(gliding()).toBe(true);
   });
 
+  it("moves the card in the same task as the spotlight, so no frame shows one without the other", async () => {
+    const { engine } = await driveTwo();
+    const moved = await inOneTask(() => engine.moveNext());
+    expect(moved).toEqual({ spot: "294px", card: "360px" });
+  });
+
   it("doesn't move them on a scroll during the glide", async () => {
     const { engine } = await driveTwo();
     await next(engine);
@@ -1070,6 +1098,30 @@ describe('layout: "full-width" with a scrollToTarget that returns a delay', () =
     );
     expect(cardPos().top).toBe("360px");
     expect(isSliding()).toBe(true);
+  });
+
+  it("starts the card in the same task as the spotlight when the delay ends", async () => {
+    // Capture the start timer, so the test can run it as the browser would: as a task.
+    const realSetTimeout = window.setTimeout;
+    let start: (() => void) | null = null;
+    vi.spyOn(window, "setTimeout").mockImplementation(((
+      fn: () => void,
+      ms?: number,
+    ) => {
+      if (ms === DELAYED.delay && !start) {
+        start = fn;
+        return 0;
+      }
+      return realSetTimeout(fn, ms);
+    }) as typeof window.setTimeout);
+    const { engine } = await driveThree();
+    await next(engine);
+    vi.mocked(window.setTimeout).mockRestore();
+    expect(start).not.toBeNull();
+    expect(spotTop()).toBe("114px");
+    expect(cardPos().top).toBe("170px");
+    const moved = await inOneTask(() => (start as unknown as () => void)());
+    expect(moved).toEqual({ spot: "294px", card: "360px" });
   });
 
   it("doesn't follow the target until the delay and the scroll have ended", async () => {

@@ -9,7 +9,7 @@
 One optional field, `delay`, on the value `scrollToTarget` returns. It's carried in the existing `ScrollPrediction`. Three things make the behavior deterministic:
 
 1. **A hold that starts at step entry.** The engine already clears the prediction when a step is entered, and the spotlight can measure and render the new target before the popover's `scrollToTarget` effect has stored the new prediction. So, in a full-width tour whose engine has `scrollToTarget`, the spotlight keeps its previous rect from step entry until the popover reports what this step's prediction is: either a prediction, or "none".
-2. **One shared start.** The prediction carries a `started` flag in the store. One timer (in the popover's `scrollToTarget` effect) sets it when the delay ends. The card and the spotlight both react to that same store change, so they move in the same render. Neither keeps its own delay timer.
+2. **One shared start.** The prediction carries a `started` flag in the store. One timer (in the popover's `scrollToTarget` effect) sets it when the delay ends. The card and the spotlight both react to that same store change, so they move in the same frame. Neither keeps its own delay timer. The spotlight renders from the store; the card is placed by its effect right after, and its position and slide class are kept with `useSyncState` (a small store), not `useState`, so that update is handled in the same task, before the browser can paint. With `useState` it came one task later, so a frame could show the spotlight moved and the card not. This also applies at every step change with a prediction, with or without a delay (from DGT-107).
 3. **The app owns its scroll.** The library doesn't scroll for `scrollToTarget` steps, so it never schedules or cancels one, and the app's scroll can't be part of the library's shared start: the app times it to the same delay. The demo shows the app side, including cancelling in `onDeselected`.
 
 Everything after the start is today's code path.
@@ -76,7 +76,7 @@ Everything after the start is today's code path.
 **Files affected**: `src/popover-full-width.test.tsx`, `src/outline-ring.test.tsx`, `src/popover.test.tsx` (as needed), using fake timers and the existing `jsdom-anchor.ts` stubs.
 
 - **The hold from step entry:** with `delay: 300`, the spotlight's very first render of the new step shows the previous step's rect (assert the first committed render, not just a later one), and so does the perch. The card shows the new content but keeps its position.
-- **One start:** at 300ms the card and the spotlight move in the same render (both reflect `started` together); before 300ms, neither has moved.
+- **One start:** at 300ms the card and the spotlight move together; before 300ms, neither has moved. Run the start timer as a task and let only microtasks follow: both have moved by then, so no frame shows one without the other. The same for a step change with a prediction and no delay.
 - **Release timing:** release does **not** happen before `delay + duration`; it happens after `afterTransitions`' transition timeout (computed from the element's CSS transitions, so it may be longer than `duration`). Don't assert an exact release time.
 - `onHighlightStarted` fires after the start, once. A Back during the delay fires it again for the step returned to.
 - **First step / `highlight()`:** a returned `delay` is ignored; the step appears as today.
