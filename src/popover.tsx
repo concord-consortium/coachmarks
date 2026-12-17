@@ -1136,7 +1136,7 @@ function PopoverContent({
   // Fire onHighlightStarted once per step entry, after the popover has mounted
   // and (for anchored steps) floating-ui has computed its first position. Only
   // the primary popover (popoverIndex === 0) fires it; companions never do.
-  // The once-per-step latch lives in the engine (keyed on `${seqId}:${activeIndex}`),
+  // The once-per-entry latch lives in the engine (keyed on `${seqId}:${activeIndex}`),
   // not here, so a gated degrade — which remounts the primary anchored→centered — does
   // NOT re-fire it for the same step. `seqId` stays in deps so a re-entrant highlight()
   // to a new spec (activeIndex 0 → 0) still re-runs the effect; the engine latch dedupes.

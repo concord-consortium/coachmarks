@@ -60,6 +60,14 @@ function PerchPlaceholder() {
 const SCROLL_MS = 450;
 const DELAY_MS = 300;
 
+/** Spacing the demo passes to the engine and also uses in `scrollDistance`, so the two
+ *  agree: the space between the sticky heading and the card (`fullWidth.topPadding`, on
+ *  top of the heading's height), between the card and the spotlight (`fullWidth.gap`), and
+ *  between the spotlight and its target (`spotlight.padding`). */
+const CARD_TOP_GAP = 10;
+const CARD_GAP = 14;
+const SPOTLIGHT_PADDING = 6;
+
 /** Close to the library's glide easing, cubic-bezier(0.4, 0, 0.2, 1). */
 function easeInOut(t: number) {
   return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
@@ -81,9 +89,15 @@ function scrollDistance(
   const footer = column.querySelector("footer")?.offsetHeight ?? 0;
   let wanted: number;
   if (r.height > c.height - header - footer) {
-    // The card's top padding (header + 10), the card, the card's gap (14) and the
-    // spotlight's padding (6), so the card fits above the spotlight.
-    const topAt = c.top + header + 10 + (card?.offsetHeight ?? 0) + 14 + 6;
+    // The card's top padding, the card, the card's gap and the spotlight's padding, so
+    // the card fits above the spotlight.
+    const topAt =
+      c.top +
+      header +
+      CARD_TOP_GAP +
+      (card?.offsetHeight ?? 0) +
+      CARD_GAP +
+      SPOTLIGHT_PADDING;
     wanted = r.top - topAt;
   } else {
     wanted = r.top + r.height / 2 - (c.top + c.height / 2);
@@ -203,11 +217,12 @@ export function DataGoatTourSection() {
             fullWidth: {
               topPadding:
                 (columnRef.current?.querySelector("header")?.offsetHeight ??
-                  0) + 10,
+                  0) + CARD_TOP_GAP,
+              gap: CARD_GAP,
             },
           }
         : {}),
-      spotlight,
+      spotlight: spotlight ? { padding: SPOTLIGHT_PADDING } : false,
       blockPage,
       perch: perch ? <PerchPlaceholder /> : undefined,
       entrance,

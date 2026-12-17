@@ -56,7 +56,7 @@ export interface EngineLiveState {
    *  centered popover (keeping content + step number + buttons) instead of cancelling.
    *  No-op outside an `actionGated` engine. Does NOT bump `activeIndex`/`seqId`. */
   degradeCurrentStep(): void;
-  /** Fire `onHighlightStarted` at most once per step (keyed on `seqId:activeIndex`),
+  /** Fire `onHighlightStarted` at most once per step entry (keyed on `seqId:activeIndex`),
    *  surviving a degrade re-mount of the primary popover. Called by the primary popover
    *  once mounted and (for anchored steps) positioned. */
   fireHighlightStarted(activeIndex: number): void;
