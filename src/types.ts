@@ -153,6 +153,11 @@ export interface ScrollToTargetContext {
   /** The primary popover element. It is in the page, with the step's content, by the time
    *  `scrollToTarget` is called. */
   getPopover: () => HTMLElement | null;
+  /** Whether a `delay` in the result will be honored: true with `layout: "full-width"`
+   *  once a card has been placed since `drive()` or `highlight()`. False on a tour's first
+   *  step, in `highlight()`, and in other layouts, where there is no previous position to
+   *  hold. When it's false, don't return a delay, and start your scroll right away. */
+  canDelay: boolean;
 }
 
 /** What `EngineOptions.scrollToTarget` may return: the scroll it is about to do. With
@@ -167,9 +172,8 @@ export interface ScrollToTargetResult {
   /** How long the spotlight, its perch and the card wait before they move to the new step,
    *  in ms. They hold where the previous step left them, then glide all at once. The card
    *  shows the new step's content at once. Your own scroll should start after the same
-   *  delay; the library doesn't start or cancel it. `layout: "full-width"` only. Ignored
-   *  when it isn't a finite number above 0, and on a tour's first step and in
-   *  `highlight()`. Capped at 2000. */
+   *  delay; the library doesn't start or cancel it. Ignored when `ctx.canDelay` is false
+   *  or when it isn't a finite number above 0. Capped at 2000. */
   delay?: number;
 }
 

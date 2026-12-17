@@ -1505,6 +1505,60 @@ describe('layout: "full-width" with a scrollToTarget that returns a delay', () =
     expect(other).toEqual([]);
   });
 
+  it("tells scrollToTarget whether a delay will be honored (canDelay)", async () => {
+    const a1 = makeAnchor({ left: 350, top: 120, width: 60, height: 30 });
+    const a2 = makeAnchor({ left: 70, top: 700, width: 120, height: 40 });
+    const seen: [string, boolean][] = [];
+    const record: CreateCoachmarksEngineArgs["scrollToTarget"] = (
+      el,
+      { canDelay },
+    ) => {
+      seen.push([el === a1 ? "a1" : "a2", canDelay]);
+    };
+    const engine = fullWidthEngine(makeLaidOutDiv(BOUNDARY), {
+      spotlight: true,
+      scrollToTarget: record,
+    });
+    await act(async () => {
+      engine.drive([
+        { element: a1, popover: { title: "One" } },
+        { element: a2, popover: { title: "Two" } },
+      ]);
+    });
+    await settle();
+    await next(engine);
+    await settle();
+    await act(async () => {
+      engine.highlight({ element: a1, popover: { title: "One" } });
+    });
+    await settle();
+    // The tour's first step: no; the next step: yes; highlight(): no.
+    expect(seen).toEqual([
+      ["a1", false],
+      ["a2", true],
+      ["a1", false],
+    ]);
+
+    // The default layout never honors a delay.
+    seen.length = 0;
+    const floating = makeEngine({ scrollToTarget: record });
+    await act(async () => {
+      floating.drive([
+        { element: a1, popover: { title: "One" } },
+        { element: a2, popover: { title: "Two" } },
+      ]);
+    });
+    await settle();
+    await act(async () => {
+      floating.moveNext();
+    });
+    await settle();
+    expect(seen).toEqual([
+      ["a1", false],
+      ["a2", false],
+    ]);
+  });
+
   it("ignores a delay on the tour's first step", async () => {
     const a2 = makeAnchor({ left: 70, top: 700, width: 120, height: 40 });
     const engine = fullWidthEngine(makeLaidOutDiv(BOUNDARY), {

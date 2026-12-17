@@ -799,9 +799,15 @@ function PopoverContent({
     const before = fullWidth
       ? measureHighlight(spec as AnchoredPopover, opts, true)
       : null;
+    // A delay needs a previous position to hold: none on the first step placed since
+    // drive() or highlight(). The app is told, so it knows whether to delay its scroll.
+    const canDelay =
+      before != null &&
+      (fullWidthPlaceRef.current?.stepKey.startsWith(`${seqId}:`) ?? false);
     const result = opts.scrollToTarget((spec as AnchoredPopover).element, {
       smooth: (opts.smoothScroll ?? true) && !prefersReducedMotion,
       getPopover: () => popoverElRef.current,
+      canDelay,
     });
     if (!before) return;
     // A return that isn't `{ distance, duration }` with both finite is ignored: the `=> void`
@@ -814,11 +820,7 @@ function PopoverContent({
       store.setState((prev) => ({ ...prev, predictionFor: stepKey }));
       return;
     }
-    // A delay needs a previous position to hold: none on the first step placed since
-    // drive() or highlight().
-    const placedBefore =
-      fullWidthPlaceRef.current?.stepKey.startsWith(`${seqId}:`) ?? false;
-    const delay = placedBefore ? usableDelay(result.delay) : 0;
+    const delay = canDelay ? usableDelay(result.delay) : 0;
     const prediction: ScrollPrediction = {
       stepKey,
       distance: result.distance,

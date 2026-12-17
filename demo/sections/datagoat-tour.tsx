@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { type EngineHandle, createCoachmarksEngine } from "../../src";
+import {
+  type EngineHandle,
+  type ScrollToTargetContext,
+  createCoachmarksEngine,
+} from "../../src";
 import { useEngineDefaults } from "../theme-context";
 
 // The theme bundles no fonts. The demo loads the prototype's fonts and points the theme's
@@ -147,25 +151,20 @@ export function DataGoatTourSection() {
     if (!menu || !log || !stats || !history || !save) return;
     engineRef.current?.destroy();
     setMessage(null);
-    let firstScroll = true;
     // With "Delay step changes" on: scroll the column itself, and ask the library to hold
-    // the spotlight and the card for DELAY_MS first. No delay on the tour's first step (the
-    // library ignores one there, so the scroll must start at once), nor when the scroll
-    // isn't animated, nor outside the full-width layout (which ignores it).
+    // the spotlight and the card for DELAY_MS first. Only when `canDelay` says the library
+    // will honor it (not on the tour's first step, nor outside the full-width layout), and
+    // not when the scroll isn't animated. Otherwise the scroll starts right away.
     const scrollToTarget = (
       el: HTMLElement,
-      {
-        smooth,
-        getPopover,
-      }: { smooth: boolean; getPopover: () => HTMLElement | null },
+      { smooth, getPopover, canDelay }: ScrollToTargetContext,
     ) => {
       cancelScroll();
       const column = columnRef.current;
       if (!column) return undefined;
       const distance = scrollDistance(column, el, getPopover());
-      const wait = fullWidth && smooth && !firstScroll ? DELAY_MS : 0;
+      const wait = canDelay && smooth ? DELAY_MS : 0;
       const duration = smooth ? SCROLL_MS : 0;
-      firstScroll = false;
       const from = column.scrollTop;
       const pending = { timer: 0, frame: 0 };
       scrollRef.current = pending;

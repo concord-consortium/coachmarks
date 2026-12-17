@@ -255,7 +255,7 @@ engine.drive([
   tours, whose steps need the page.
 - **Your own scrolling** (`scrollToTarget`): the library scrolls each step's target into
   view with `scrollIntoView({ block: "nearest" })`. Pass `scrollToTarget(el, { smooth,
-  getPopover })` to do it yourself instead, for example to put the target a third of the
+  getPopover, canDelay })` to do it yourself instead, for example to put the target a third of the
   way down a scrolling column. It's called once per anchored step entry, for the primary
   popover's target. In a group step, companion popovers are **not** scrolled into view
   when this is set; without it, each popover's target is. `smooth` is
@@ -300,8 +300,10 @@ engine.drive([
     ends: in `onDeselected` (it fires whenever a step is left, including for a step with no
     target, which makes no `scrollToTarget` call), on your next `scrollToTarget` call, and
     in `onDestroyed`.
-  - `delay` is ignored on a tour's first step and in `highlight()`, where there is no
-    previous position to hold. Don't return one there; start your scroll at once.
+  - **Check `canDelay`.** It's false on a tour's first step (the first card placed since
+    `drive()` or `highlight()`), in `highlight()`, and in other layouts, where there is no
+    previous position to hold. A `delay` is ignored then, so don't return one, and start
+    your scroll right away.
   - It's ignored when it isn't a finite number above 0, and capped at 2000. The library
     honors it under `prefers-reduced-motion` and `animate: false`; whether to ask for one
     then is up to you (`smooth` is false under reduced motion).
@@ -314,10 +316,10 @@ engine.drive([
   // engine options:
   onDeselected: cancelScroll,
   onDestroyed: cancelScroll,
-  scrollToTarget: (el, { smooth }) => {
+  scrollToTarget: (el, { smooth, canDelay }) => {
     cancelScroll();
     const distance = howFarToScroll(el);
-    const delay = smooth && !isFirstStep ? 300 : 0;
+    const delay = smooth && canDelay ? 300 : 0;
     pending = window.setTimeout(() => scrollColumnBy(distance, smooth ? 420 : 0), delay);
     return { distance, duration: smooth ? 420 : 0, ...(delay ? { delay } : {}) };
   },
@@ -438,7 +440,7 @@ Returns an `EngineHandle`. All options are optional.
 - `allowClose?: boolean` — allow close via button or Escape. Default `true`.
 - `animate?: boolean` — `false` disables popover animations.
 - `smoothScroll?: boolean` — smooth `scrollIntoView`. Default `true`. Forced to `auto` under `prefers-reduced-motion: reduce`.
-- `scrollToTarget?: (el, { smooth, getPopover }) => { distance, duration, delay? } | void` — replace the step-entry scroll with your own. Called for the primary popover's target only; companion popovers in a group step aren't scrolled when it's set. With `layout: "full-width"`, return the scroll you are about to do, so the spotlight and the card move with it. Add `delay` (ms) to hold them that long first; you then start your scroll after the delay and cancel it yourself if the step changes or the tour ends. `delay` is ignored on a tour's first step and in `highlight()`. See [Full-width tours with a spotlight](#full-width-tours-with-a-spotlight).
+- `scrollToTarget?: (el, { smooth, getPopover, canDelay }) => { distance, duration, delay? } | void` — replace the step-entry scroll with your own. Called for the primary popover's target only; companion popovers in a group step aren't scrolled when it's set. With `layout: "full-width"`, return the scroll you are about to do, so the spotlight and the card move with it. Add `delay` (ms) to hold them that long first; you then start your scroll after the delay and cancel it yourself if the step changes or the tour ends. `canDelay` says whether a delay will be honored (not on a tour's first step or in `highlight()`). See [Full-width tours with a spotlight](#full-width-tours-with-a-spotlight).
 - `popoverOffset?: number` — distance (px) between anchor and popover. Default `10`.
 - `draggable?: boolean` — allow pointer drag on anchored popovers. Default `true`. A draggable popover sets `touch-action: none`, so a pan or pinch-zoom that starts on it drags the popover instead.
 
