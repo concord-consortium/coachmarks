@@ -1136,6 +1136,12 @@ function PopoverContent({
     if (!popoverEl) return;
     if (floated && !isPositioned) return;
     if (fullWidth && fullWidthPlacedFor !== stepKey) return;
+    // A return to the step the card is still placed for (Back during the next step's
+    // delay) passes the check above right away. If this step has a delay of its own, wait for
+    // it: the card is placed again when it starts. Read from the store: the prediction is
+    // stored by an effect in this same pass, after this render.
+    const p = store.getSnapshot().scrollPrediction;
+    if (fullWidth && p?.stepKey === stepKey && !p.started) return;
     store.getSnapshot().fireHighlightStarted(activeIndex);
   }, [
     isPrimary,
@@ -1144,6 +1150,7 @@ function PopoverContent({
     isPositioned,
     fullWidth,
     fullWidthPlacedFor,
+    awaitingStart,
     stepKey,
     seqId,
     activeIndex,

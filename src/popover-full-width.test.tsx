@@ -1426,6 +1426,41 @@ describe('layout: "full-width" with a scrollToTarget that returns a delay', () =
     expect(onHighlightStarted).toHaveBeenCalledTimes(1);
   });
 
+  it("fires onHighlightStarted after the delay on a Back to a step with a delay of its own", async () => {
+    // a1 and a2 both ask for a delay. a1's is ignored on the tour's first step, but
+    // honored on the return to it.
+    const a1 = makeAnchor({ left: 350, top: 120, width: 60, height: 30 });
+    const a2 = makeAnchor({ left: 70, top: 700, width: 120, height: 40 });
+    const onHighlightStarted = vi.fn();
+    const engine = fullWidthEngine(makeLaidOutDiv(BOUNDARY), {
+      spotlight: true,
+      onHighlightStarted,
+      scrollToTarget: (el) =>
+        el === a1 ? { distance: 0, duration: 200, delay: 300 } : DELAYED,
+    });
+    await act(async () => {
+      engine.drive([
+        { element: a1, popover: { title: "One" } },
+        { element: a2, popover: { title: "Two" } },
+      ]);
+    });
+    await settle();
+    expect(onHighlightStarted).toHaveBeenCalledTimes(1);
+    onHighlightStarted.mockClear();
+    await next(engine);
+    await wait(100);
+    await act(async () => {
+      engine.movePrevious();
+    });
+    await flushReact();
+    expect(title()).toBe("One");
+    // a1's own delay is running: not yet.
+    await wait(200);
+    expect(onHighlightStarted).not.toHaveBeenCalled();
+    await wait(200);
+    expect(onHighlightStarted).toHaveBeenCalledTimes(1);
+  });
+
   it("drops the pending start when the step changes during the delay", async () => {
     const { engine, onHighlightStarted } = await driveThree({
       a3: { distance: 50, duration: 200, delay: 300 },
