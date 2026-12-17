@@ -790,11 +790,11 @@ function PopoverContent({
   // popover calls it, once per step, for the step's main target; companion popovers aren't
   // scrolled into view. It waits for the popover element, so getPopover() returns it: on
   // the first step that comes one render later, still before the step is painted.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only retrigger on step change, or once the popover exists.
-  useEffect(() => {
+  const callScrollToTarget = () => {
     if (!anchored || !opts.scrollToTarget || !isPrimary || !popoverEl) return;
     if (scrolledToTargetFor.current === stepKey) return;
     scrolledToTargetFor.current = stepKey;
+    window.clearTimeout(startTimer.current);
     // Full width: measured before the call, since the app may scroll at once.
     const before = fullWidth
       ? measureHighlight(spec as AnchoredPopover, opts, true)
@@ -844,21 +844,29 @@ function PopoverContent({
         );
       }, delay);
     }
-  }, [activeIndex, prefersReducedMotion, seqId, popoverEl]);
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only retrigger on step change, or once the popover exists.
+  useEffect(callScrollToTarget, [
+    activeIndex,
+    prefersReducedMotion,
+    seqId,
+    popoverEl,
+  ]);
 
   // Two step changes in one go that end on the same step (`moveNext(); movePrevious();`)
   // reset `predictionFor`, but React sees no step change, so the effect above doesn't run
-  // again. Mark this step's result as handled, or the spotlight would hold for good. The
-  // prediction was cleared too, so the spotlight then follows the target.
+  // again. It's a new entry all the same: `onDeselected` fired, and the app may have
+  // cancelled its scroll there, so ask for it again. Read `predictionFor` from the store:
+  // the rendered value is null after every entry until the effect above has run.
   const predictionFor = useStore(store, (s) =>
     isPrimary ? (s.predictionFor ?? null) : null,
   );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: predictionFor going null is the trigger.
   useEffect(() => {
-    if (!fullWidth || predictionFor !== null) return;
+    if (!fullWidth || store.getSnapshot().predictionFor != null) return;
     if (scrolledToTargetFor.current !== stepKey) return;
-    store.setState((prev) =>
-      prev.predictionFor == null ? { ...prev, predictionFor: stepKey } : prev,
-    );
+    scrolledToTargetFor.current = null;
+    callScrollToTarget();
   }, [fullWidth, predictionFor, stepKey, store]);
 
   // refresh() consumption — re-run floating-ui positioning.

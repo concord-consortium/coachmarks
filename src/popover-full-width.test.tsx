@@ -920,6 +920,34 @@ describe('layout: "full-width" with a scrollToTarget that says what it will do',
     expect(cardPos().top).toBe("250px");
   });
 
+  it("asks for the scroll again after moving away and back in one go", async () => {
+    // onDeselected fires for the step left, and the app may cancel its scroll there, so the
+    // step's scroll is requested again.
+    const { a1, a2 } = anchors();
+    const calls: string[] = [];
+    const engine = fullWidthEngine(makeLaidOutDiv(BOUNDARY), {
+      spotlight: true,
+      scrollToTarget: (el) => {
+        calls.push(el === a1 ? "a1" : "a2");
+      },
+    });
+    await act(async () => {
+      engine.drive([
+        { element: a1, popover: { title: "One" } },
+        { element: a2, popover: { title: "Two" } },
+      ]);
+    });
+    await settle();
+    expect(calls).toEqual(["a1"]);
+    await act(async () => {
+      engine.moveNext();
+      engine.movePrevious();
+    });
+    await settle();
+    // Once more for a1, and not for a2, which React never rendered.
+    expect(calls).toEqual(["a1", "a1"]);
+  });
+
   describe("when scrollToTarget returns nothing, or not { distance, duration }", () => {
     const ignored: [string, CreateCoachmarksEngineArgs["scrollToTarget"]][] = [
       ["nothing", () => undefined],
