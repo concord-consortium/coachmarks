@@ -124,7 +124,7 @@ window.addEventListener("scroll", () => {
 - `"group"`: any close button cancels the entire step (today's single-popover
   Close behavior). `onPopoverDismissed` does not fire.
 
-`onHighlightStarted` and `onDeselected` fire **once per step**, not once per popover.
+`onHighlightStarted` and `onDeselected` fire **once per step entry**, not once per popover.
 
 ## Recommended React wrapper pattern
 
@@ -299,7 +299,8 @@ engine.drive([
   - **Cancel your pending or running scroll yourself** when the step changes or the tour
     ends: in `onDeselected` (it fires whenever a step is left, including for a step with no
     target, which makes no `scrollToTarget` call), on your next `scrollToTarget` call, and
-    in `onDestroyed`.
+    in `onDestroyed`. If the tour leaves a step and comes back to it in one call
+    (`moveNext(); movePrevious();`), `scrollToTarget` is called again for it.
   - **Check `canDelay`.** It's false on a tour's first step (the first card placed since
     `drive()` or `highlight()`), in `highlight()`, and in other layouts, where there is no
     previous position to hold. A `delay` is ignored then, so don't return one, and start

@@ -6,7 +6,7 @@
 **Builds on**: [DGT-106 spec](../DGT-106-coachmarks-datagoat-tour-support/requirements.md), in particular `scrollToTarget` and its `{ distance, duration }` result
 **Design reference**: DataGOAT prototype, `concord-consortium/demos`, branch `datagoat`, commit [`c2b3263`](https://github.com/concord-consortium/demos/blob/c2b326348689/index.html), `index.html`, `jumpToStep` (~10874-10920)
 **Implementation Spec**: [implementation.md](implementation.md)
-**Status**: **In Review**
+**Status**: **Closed**
 
 ## Overview
 
@@ -35,17 +35,24 @@ In the prototype, on Next or Back the goat plays one of six jumps. It crouches f
 2. **Who does what.** `delay` doesn't postpone the call: `scrollToTarget` is still called when the step is entered, as today.
    - **The app** starts its own scroll after the delay, and cancels that pending (or running) scroll itself if the step changes or the tour ends. A step change includes a move to a step with no target, which makes no `scrollToTarget` call, so the app should cancel in `onDeselected` (which fires whenever a step is left) as well as on its next `scrollToTarget` call and in `onDestroyed`. The library never scrolls for a `scrollToTarget` step, so it has nothing to schedule or cancel there.
    - **The library** delays only its own moves: the spotlight (with its dim and its perch) and the card.
+   - **The library tells the app whether a delay will be honored**: `scrollToTarget`'s context gains `canDelay` (Requirement 5), so the app knows whether to delay its scroll.
+   - If the tour leaves a step and comes back to it in one call (`moveNext(); movePrevious();`), `scrollToTarget` is called again for it: `onDeselected` fired, and the app may have cancelled its scroll there.
 3. **During the delay:**
    - The spotlight, with its dim and its perch, stays where the previous step put it, from the moment the step changes. It never shows the new target, not even for one frame, and doesn't follow it.
    - The card stays where the previous step put it. It shows the new step's content at once, as today.
    - A glide or slide already in progress when the step changes (a quick second Next or Back) isn't stopped: it goes on toward the previous step's position during the delay. When the delay ends, the move to the new step starts from wherever they are. This is what the prototype does: its second click cancels the pending takeoff and starts a new jump, and the running CSS transitions go on.
 4. **One start for the library's moves.** When the delay ends, the spotlight, the perch and the card all start moving in the same frame: they share one start, not separate timers, and the browser can't paint between their moves. The app's scroll isn't part of that start: the app times it with its own timer for the same delay, so it begins at about the same moment, but the library can't guarantee the same frame. From then on, everything behaves as it does today when the step starts: they glide to the predicted highlight, and they stop following the target until the scroll (`duration`) and their glides have ended.
-5. **No previous position.** A `delay` is ignored on the first step of a `drive()` and on a `highlight()`, where nothing has been shown yet to hold. Those steps appear as they do today (with `entrance`, when it's on).
+5. **No previous position.** A `delay` is ignored on the first step of a `drive()` (the first card placed since it) and on a `highlight()`, where nothing has been shown yet to hold, and in other layouts. `ctx.canDelay` is false for those calls. Those steps appear as they do today (with `entrance`, when it's on).
 6. **A new step during the delay** (a fast second Next, Back, or `moveTo`) drops the pending hold. The spotlight and card stay where they are held, and the new step's own result decides what happens next.
 7. **Teardown during the delay** (close, Escape, Done, `destroy()`) cancels the pending start, with no errors and no late moves.
-8. **`onHighlightStarted`** still fires once per step, after the card is placed, so with a `delay` it fires after the delay.
+8. **`onHighlightStarted`** fires once per step entry, after the card is placed, so with a `delay` it fires after the delay. That includes a return to a step during the next step's delay (Back), and when the step returned to has a delay of its own, it fires after that delay.
 9. **Reduced motion and `animate: false`:** the library honors `delay` as given. The app decides whether to ask for one (DataGOAT doesn't under reduced motion).
-10. **Back-compatibility:** without `delay`, rendering, timing, callbacks and the existing tests are unchanged.
+10. **Back-compatibility:** for an app that doesn't return `delay`, the existing tests pass unchanged, and behavior is unchanged except for these fixes to the DGT-107 code that this work brought up:
+    - `scrollToTarget` is called again on a return to a step through a step with no target (before, it wasn't called, so the app didn't scroll), and after moving away and back in one call.
+    - `onHighlightStarted` fires once per step entry in every layout: a Back before the next step's card was placed now fires it for the step returned to.
+    - In a full-width tour with `scrollToTarget` and a spotlight, the spotlight keeps its last rect at step entry until the popover reports the step's result, or stays hidden if it hasn't been shown yet. That's one render; before, it could show the target's rect before the scroll.
+    - On a step change with a prediction, the card moves in the same frame as the spotlight; before, it could move about one frame later.
+    - `ScrollToTargetContext` gains a `canDelay` field.
 11. **Demo and docs:** the DataGOAT demo section can try a delay, with a demo `scrollToTarget` that does its own delayed scroll. The README documents `delay`, including that the app owns its scroll's timing and cancellation.
 12. **Release:** a new pre-release, `0.0.1-pre.15`, published by a person after review.
 
