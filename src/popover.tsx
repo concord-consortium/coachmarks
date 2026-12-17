@@ -838,7 +838,7 @@ function PopoverContent({
       // The one shared start: the card and the spotlight both move when `started` flips.
       startTimer.current = window.setTimeout(() => {
         store.setState((prev) =>
-          prev.scrollPrediction === prediction && !prev.destroyed
+          prev.scrollPrediction === prediction
             ? { ...prev, scrollPrediction: { ...prediction, started: true } }
             : prev,
         );

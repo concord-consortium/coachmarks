@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CreateCoachmarksEngineArgs } from "./types";
+import type { CreateCoachmarksEngineArgs, ScrollToTargetResult } from "./types";
 
 // Compile-time checks, run by `npm run check` (tsc): each form of `scrollToTarget` an app
 // may write must type-check. The test below only keeps vitest from reporting an empty file.
@@ -30,13 +30,26 @@ describe("scrollToTarget's type", () => {
   });
 });
 
-// Asks the library to hold its moves for a while first.
+// Asks the library to hold its moves for a while first. `satisfies` checks each result
+// against ScrollToTargetResult itself: the `=> void` form of `scrollToTarget` would accept
+// any return value, so without it these would compile even with no `delay` in the type.
 const delayForms: CreateCoachmarksEngineArgs[] = [
-  { scrollToTarget: () => ({ distance: 0, duration: 450, delay: 300 }) },
+  {
+    scrollToTarget: () =>
+      ({
+        distance: 0,
+        duration: 450,
+        delay: 300,
+      }) satisfies ScrollToTargetResult,
+  },
   {
     scrollToTarget: (el, ctx) =>
-      ctx.smooth
-        ? { distance: el.offsetTop, duration: 450, delay: 300 }
+      ctx.smooth && ctx.canDelay
+        ? ({
+            distance: el.offsetTop,
+            duration: 450,
+            delay: 300,
+          } satisfies ScrollToTargetResult)
         : undefined,
   },
 ];

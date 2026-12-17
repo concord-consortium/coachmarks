@@ -1393,6 +1393,8 @@ describe('layout: "full-width" with a scrollToTarget that returns a delay', () =
     });
     await flushReact();
     expect(spotTop()).toBe("294px");
+    // Visible, not held hidden for a delay.
+    expect(spot()?.style.opacity).toBe("");
   });
 
   it("stops holding the spotlight at once when scrollToTarget returns nothing", async () => {
@@ -1520,10 +1522,25 @@ describe('layout: "full-width" with a scrollToTarget that returns a delay', () =
   it("cancels the pending start on destroy(), with no errors", async () => {
     const errors = vi.spyOn(console, "error");
     const { engine, onHighlightStarted } = await driveThree();
+    // Note the start timer's id, to check that destroy() clears it.
+    const realSetTimeout = window.setTimeout;
+    let startId: number | undefined;
+    vi.spyOn(window, "setTimeout").mockImplementation(((
+      fn: () => void,
+      ms?: number,
+    ) => {
+      const id = realSetTimeout(fn, ms);
+      if (ms === DELAYED.delay && startId === undefined) startId = id;
+      return id;
+    }) as typeof window.setTimeout);
+    const clearTimeout = vi.spyOn(window, "clearTimeout");
     await next(engine);
+    expect(startId).toBeDefined();
     await act(async () => {
       engine.destroy();
     });
+    await flushReact();
+    expect(clearTimeout).toHaveBeenCalledWith(startId);
     await wait(400);
     expect(onHighlightStarted).not.toHaveBeenCalled();
     // This file's tests log React's act() warnings anyway; anything else is a failure.
