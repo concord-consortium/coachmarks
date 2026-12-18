@@ -4,6 +4,7 @@ import {
   type CSSProperties,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -132,8 +133,11 @@ function OutlineRing({
   // straight to where the target will be, and stays there (still measuring underneath)
   // until the scroll and the glide have ended. Then it shows the measured rect, at once.
   const prediction = useStore(store, (s) => s.scrollPrediction ?? null);
+  // A prediction with a `delay` is used only once it has started.
   const predicted =
-    isSpotlight && prediction?.stepKey === stepKey ? prediction : null;
+    isSpotlight && prediction?.stepKey === stepKey && prediction.started
+      ? prediction
+      : null;
   const [released, setReleased] = useState<ScrollPrediction | null>(null);
   const held = predicted != null && released !== predicted;
   useEffect(() => {
@@ -186,7 +190,42 @@ function OutlineRing({
     return autoUpdate(target, ringEl, measure);
   }, [target, refreshTick, ringEl, specDep, opts, isSpotlight]);
 
-  const shown = held && predicted ? predictedHighlight(predicted) : rect;
+  // Full width with scrollToTarget: from step entry until the step's prediction has started
+  // (or the popover reports that there is none), the spotlight stays where the previous
+  // step left it. Decided during render, so the new step's first render already holds.
+  const predictionFor = useStore(store, (s) => s.predictionFor ?? null);
+  const mayHold = useStore(
+    store,
+    (s) =>
+      isSpotlight && s.fullWidthBoundary != null && !!s.options.scrollToTarget,
+  );
+  // The rect last drawn visibly, kept across steps. Null until the ring has shown one.
+  const lastShown = useRef<Highlight | null>(null);
+  const awaitingStart =
+    isSpotlight && prediction?.stepKey === stepKey && !prediction.started;
+  const holding =
+    mayHold &&
+    lastShown.current != null &&
+    (predictionFor !== stepKey || awaitingStart);
+  // With nothing to hold (a new ring, e.g. after a step with no target), the spotlight is
+  // hidden until the step's result is known and any delay has ended. A delayed step's
+  // spotlight is hidden where the prediction puts it, and appears there when it starts.
+  const hiddenUntilStart =
+    mayHold &&
+    lastShown.current == null &&
+    (predictionFor !== stepKey || awaitingStart);
+
+  const shown = holding
+    ? lastShown.current
+    : hiddenUntilStart && prediction
+      ? predictedHighlight(prediction)
+      : held && predicted
+        ? predictedHighlight(predicted)
+        : rect;
+  const hidden = entrance === "pending" || hiddenUntilStart;
+  useLayoutEffect(() => {
+    if (shown && !hiddenUntilStart) lastShown.current = shown;
+  });
   if (!shown) return null;
 
   const perch = isSpotlight ? (opts.perch ?? null) : null;
@@ -194,14 +233,12 @@ function OutlineRing({
   const motionClasses = clsx(
     // `held` too: the prediction can render before `moving` does, and must still glide.
     isSpotlight &&
-      entrance !== "pending" &&
+      !hidden &&
       (moving || held) &&
       "coachmarks-outline-ring--moving",
     entrance === "running" && "coachmarks-outline-ring--entering",
     isSpotlight && reducedMotion && "coachmarks-outline-ring--reduced-motion",
   );
-  const hidden = entrance === "pending";
-
   return (
     <FloatingPortal root={container}>
       <div

@@ -49,7 +49,7 @@ import {
 } from "./page-block";
 import { renderProgressText } from "./progress-text";
 import { scrollTargetIntoView } from "./scroll-into-view";
-import { type Store, useStore } from "./store";
+import { type Store, useStore, useSyncState } from "./store";
 import {
   afterTransitions,
   animationTimeout,
@@ -85,6 +85,17 @@ const SETTLE_CAP_MS = 1000;
 // Fallback for removing the sliding class when no transitionend arrives (e.g. the card
 // didn't move). A longer slide set by the app waits for that slide instead.
 const SLIDE_CLEAR_MS = 1000;
+/** The longest `delay` a `scrollToTarget` result can ask for, so a bad value can't freeze a
+ *  tour. */
+const MAX_DELAY_MS = 2000;
+
+/** A `scrollToTarget` result's `delay`, or 0 when it isn't a finite number above 0. */
+function usableDelay(delay: unknown): number {
+  return typeof delay === "number" && Number.isFinite(delay) && delay > 0
+    ? Math.min(delay, MAX_DELAY_MS)
+    : 0;
+}
+
 /** Ends the entrance if its animationend never comes (e.g. no theme CSS is loaded). A
  *  longer animation set by the app waits for that animation instead. */
 const ENTRANCE_CLEAR_MS = 1000;
@@ -763,40 +774,105 @@ function PopoverContent({
   // The step `scrollToTarget` was last called for. A change in the reduced-motion setting
   // re-runs the effect below within the step; the app's scroll isn't repeated for it.
   const scrolledToTargetFor = useRef<string | null>(null);
+  // The delay's timer. Cleared on a step change or unmount, not when the effect below
+  // re-runs within the step (it doesn't call scrollToTarget again then).
+  const startTimer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    void stepKey;
+    return () => {
+      window.clearTimeout(startTimer.current);
+      // A later return to this step is a new entry, so the app scrolls again, also when
+      // the steps between had no target (they don't call scrollToTarget).
+      scrolledToTargetFor.current = null;
+    };
+  }, [stepKey]);
   // The app's own scroll (`scrollToTarget`), in place of the one above. Only the primary
   // popover calls it, once per step, for the step's main target; companion popovers aren't
   // scrolled into view. It waits for the popover element, so getPopover() returns it: on
   // the first step that comes one render later, still before the step is painted.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only retrigger on step change, or once the popover exists.
-  useEffect(() => {
+  const callScrollToTarget = () => {
     if (!anchored || !opts.scrollToTarget || !isPrimary || !popoverEl) return;
     if (scrolledToTargetFor.current === stepKey) return;
     scrolledToTargetFor.current = stepKey;
+    window.clearTimeout(startTimer.current);
     // Full width: measured before the call, since the app may scroll at once.
     const before = fullWidth
       ? measureHighlight(spec as AnchoredPopover, opts, true)
       : null;
+    // A delay needs a previous position to hold: none on the first step placed since
+    // drive() or highlight(). The app is told, so it knows whether to delay its scroll.
+    const canDelay =
+      before != null &&
+      (fullWidthPlaceRef.current?.stepKey.startsWith(`${seqId}:`) ?? false);
     const result = opts.scrollToTarget((spec as AnchoredPopover).element, {
       smooth: (opts.smoothScroll ?? true) && !prefersReducedMotion,
       getPopover: () => popoverElRef.current,
+      canDelay,
     });
+    if (!before) return;
     // A return that isn't `{ distance, duration }` with both finite is ignored: the `=> void`
-    // type lets any value through.
+    // type lets any value through. Either way, the spotlight learns the result was handled.
     if (
-      before &&
-      result &&
-      Number.isFinite(result.distance) &&
-      Number.isFinite(result.duration)
+      !result ||
+      !Number.isFinite(result.distance) ||
+      !Number.isFinite(result.duration)
     ) {
-      const prediction: ScrollPrediction = {
-        stepKey,
-        distance: result.distance,
-        duration: Math.max(0, result.duration),
-        before,
-      };
-      store.setState((prev) => ({ ...prev, scrollPrediction: prediction }));
+      store.setState((prev) => ({ ...prev, predictionFor: stepKey }));
+      return;
     }
-  }, [activeIndex, prefersReducedMotion, seqId, popoverEl]);
+    const delay = canDelay ? usableDelay(result.delay) : 0;
+    const prediction: ScrollPrediction = {
+      stepKey,
+      distance: result.distance,
+      duration: Math.max(0, result.duration),
+      delay,
+      started: delay === 0,
+      before,
+    };
+    store.setState((prev) => ({
+      ...prev,
+      scrollPrediction: prediction,
+      predictionFor: stepKey,
+    }));
+    if (delay > 0) {
+      // The one shared start: the card and the spotlight both move when `started` flips.
+      startTimer.current = window.setTimeout(() => {
+        store.setState((prev) =>
+          prev.scrollPrediction === prediction
+            ? { ...prev, scrollPrediction: { ...prediction, started: true } }
+            : prev,
+        );
+      }, delay);
+    }
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only retrigger on step change, or once the popover exists.
+  useEffect(callScrollToTarget, [
+    activeIndex,
+    prefersReducedMotion,
+    seqId,
+    popoverEl,
+  ]);
+
+  // Two step changes in one go that end on the same step (`moveNext(); movePrevious();`)
+  // reset `predictionFor`, but React sees no step change, so the effect above doesn't run
+  // again. It's a new entry all the same: `onDeselected` fired, and the app may have
+  // cancelled its scroll there, so ask for it again. Read `predictionFor` from the store:
+  // the rendered value is null after every entry until the effect above has run.
+  const predictionFor = useStore(store, (s) =>
+    isPrimary ? (s.predictionFor ?? null) : null,
+  );
+  // The placement effect below doesn't run again for this either: nothing it depends on has
+  // changed. This count, raised after each call made here, makes it run, so the card uses
+  // the new prediction in the same task as the spotlight. Kept with `useSyncState` for that.
+  const [replays, setReplays] = useSyncState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: predictionFor going null is the trigger.
+  useEffect(() => {
+    if (!fullWidth || store.getSnapshot().predictionFor != null) return;
+    if (scrolledToTargetFor.current !== stepKey) return;
+    scrolledToTargetFor.current = null;
+    callScrollToTarget();
+    setReplays((n) => n + 1);
+  }, [fullWidth, predictionFor, stepKey, store]);
 
   // refresh() consumption — re-run floating-ui positioning.
   useEffect(() => {
@@ -829,20 +905,34 @@ function PopoverContent({
     return Math.max(0, boundaryEl.getBoundingClientRect().width - 2 * fwInset);
   }, [boundaryEl, boundaryResizeTick, fwInset]);
 
-  // The current placement, and the step it was made for.
-  const [fullWidthPlace, setFullWidthPlace] = useState<{
+  // The current placement, and the step it was made for. Kept with `useSyncState`, not
+  // `useState`: when the spotlight moves to a predicted rect (an engine store update), the
+  // card placed in the same task then moves in the same frame, not one frame later.
+  const [fullWidthPlace, setFullWidthPlace] = useSyncState<{
     result: FullWidthPlacement;
     stepKey: string;
   } | null>(null);
   const fullWidthPlaceRef = useRef(fullWidthPlace);
   fullWidthPlaceRef.current = fullWidthPlace;
   const fullWidthPlacedFor = fullWidthPlace?.stepKey ?? null;
-  const [sliding, setSliding] = useState(false);
+  // Same as the placement, so the slide class arrives with the new position.
+  const [sliding, setSliding] = useSyncState(false);
   const canSlide = !prefersReducedMotion && opts.animate !== false;
   // Re-places the card at once, once the step's hold is over; refresh() calls it.
   const placeNowRef = useRef<(() => void) | null>(null);
   // The scroll prediction the card was last placed from, so it is used only once.
   const usedPredictionRef = useRef<ScrollPrediction | null>(null);
+  // True while this step's prediction holds for its `delay`. False at all other times, so
+  // without a delay it never changes and never re-runs the placement effect.
+  const awaitingStart = useStore(store, (s) => {
+    const p = s.scrollPrediction;
+    return (
+      isPrimary &&
+      p != null &&
+      !p.started &&
+      p.stepKey === `${s.seqId}:${s.activeIndex}`
+    );
+  });
 
   // Step entry: hold the card where it is until the target's highlighted rect stops
   // moving (its scroll into view has ended), then place it, sliding from the last step's
@@ -850,10 +940,20 @@ function PopoverContent({
   // When the step's scrollToTarget said what it would do, there is no hold: the card is
   // placed at once from where the target will be, and is left there until the scroll and
   // the slide have ended. Then it is placed once more, with no slide, to correct any error.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: stepKey restarts the hold.
+  // With a `delay`, the card stays where it was (showing the new content) until the
+  // prediction has started; the effect re-runs then and places it as above.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: stepKey restarts the hold; awaitingStart re-runs it at the delay's end; replays re-runs it when the scroll is asked for again.
   useEffect(() => {
     if (!boundaryEl || !popoverEl) return;
     const anchoredSpec = isAnchored(spec) ? spec : null;
+    const prediction = store.getSnapshot().scrollPrediction;
+    if (
+      anchoredSpec &&
+      prediction?.stepKey === stepKey &&
+      !prediction.started
+    ) {
+      return;
+    }
     const measureTarget = () =>
       anchoredSpec
         ? highlightRect(anchoredSpec, opts)
@@ -899,7 +999,6 @@ function PopoverContent({
     let holding = true;
     let frame = 0;
     let stopWaiting: (() => void) | null = null;
-    const prediction = store.getSnapshot().scrollPrediction;
     if (
       anchoredSpec &&
       prediction?.stepKey === stepKey &&
@@ -970,6 +1069,8 @@ function PopoverContent({
     fwGap,
     fwTopPadding,
     canSlide,
+    awaitingStart,
+    replays,
   ]);
 
   // refresh() re-places the card at once. It doesn't restart the step-entry hold: an app
@@ -988,7 +1089,7 @@ function PopoverContent({
       transitionTimeout(popoverEl, SLIDE_CLEAR_MS),
     );
     return () => window.clearTimeout(t);
-  }, [sliding, popoverEl]);
+  }, [sliding, popoverEl, setSliding]);
 
   // `entrance`: the card and the spotlight are hidden while it's "pending". Once the card
   // is placed for the current step, it starts: a layout effect, so the store update renders
@@ -1041,7 +1142,7 @@ function PopoverContent({
   // Fire onHighlightStarted once per step entry, after the popover has mounted
   // and (for anchored steps) floating-ui has computed its first position. Only
   // the primary popover (popoverIndex === 0) fires it; companions never do.
-  // The once-per-step latch lives in the engine (keyed on `${seqId}:${activeIndex}`),
+  // The once-per-entry latch lives in the engine (keyed on `${seqId}:${activeIndex}`),
   // not here, so a gated degrade — which remounts the primary anchored→centered — does
   // NOT re-fire it for the same step. `seqId` stays in deps so a re-entrant highlight()
   // to a new spec (activeIndex 0 → 0) still re-runs the effect; the engine latch dedupes.
@@ -1051,6 +1152,12 @@ function PopoverContent({
     if (!popoverEl) return;
     if (floated && !isPositioned) return;
     if (fullWidth && fullWidthPlacedFor !== stepKey) return;
+    // A return to the step the card is still placed for (Back during the next step's
+    // delay) passes the check above right away. If this step has a delay of its own, wait for
+    // it: the card is placed again when it starts. Read from the store: the prediction is
+    // stored by an effect in this same pass, after this render.
+    const p = store.getSnapshot().scrollPrediction;
+    if (fullWidth && p?.stepKey === stepKey && !p.started) return;
     store.getSnapshot().fireHighlightStarted(activeIndex);
   }, [
     isPrimary,
@@ -1059,6 +1166,7 @@ function PopoverContent({
     isPositioned,
     fullWidth,
     fullWidthPlacedFor,
+    awaitingStart,
     stepKey,
     seqId,
     activeIndex,

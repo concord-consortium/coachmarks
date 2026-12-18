@@ -148,6 +148,8 @@ export function createCoachmarksEngine(
     const s = store.getSnapshot();
     const step = s.steps[index];
     if (!step) return;
+    // One onHighlightStarted per entry; a degrade isn't an entry.
+    firedHighlightKey = null;
     // Resolve selector targets to live elements before storing: the render layer
     // (popover.tsx / outline-ring.tsx) only ever sees element-anchored or viewport
     // specs. `currentStep` keeps the authored step (selectors intact); `currentPopovers`
@@ -157,7 +159,7 @@ export function createCoachmarksEngine(
     store.setState((prev) => ({
       ...prev,
       ...(options.layout === "full-width"
-        ? { fullWidthBoundary, scrollPrediction: null }
+        ? { fullWidthBoundary, scrollPrediction: null, predictionFor: null }
         : null),
       activeIndex: index,
       currentStep: step,
@@ -176,9 +178,10 @@ export function createCoachmarksEngine(
     // it's been placed.
   }
 
-  // Fire onHighlightStarted at most once per step (keyed on seqId:activeIndex). The latch
-  // lives in the engine closure, not the popover, so a degrade remount of the primary does
-  // not re-fire it. seqId bumps on drive()/highlight() so stale keys never collide.
+  // Fire onHighlightStarted at most once per step entry (keyed on seqId:activeIndex,
+  // cleared in enterStep). The latch lives in the engine closure, not the popover, so a
+  // degrade remount of the primary does not re-fire it. seqId bumps on drive()/highlight()
+  // so stale keys never collide.
   function fireHighlightStartedOnce(activeIndex: number) {
     const s = store.getSnapshot();
     if (s.destroyed || !s.currentStep) return;

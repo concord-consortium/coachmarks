@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { type EngineHandle, createCoachmarksEngine } from "../../src";
+import {
+  type EngineHandle,
+  type ScrollToTargetContext,
+  createCoachmarksEngine,
+} from "../../src";
 import { useEngineDefaults } from "../theme-context";
 
 // The theme bundles no fonts. The demo loads the prototype's fonts and points the theme's
@@ -51,6 +55,58 @@ function PerchPlaceholder() {
   );
 }
 
+/** The demo's own scroll for `scrollToTarget`: its duration and the delay before it starts,
+ *  in ms. The library holds the spotlight and the card for the same delay. */
+const SCROLL_MS = 450;
+const DELAY_MS = 300;
+
+/** Spacing the demo passes to the engine and also uses in `scrollDistance`, so the two
+ *  agree: the space between the sticky heading and the card (`fullWidth.topPadding`, on
+ *  top of the heading's height), between the card and the spotlight (`fullWidth.gap`), and
+ *  between the spotlight and its target (`spotlight.padding`). */
+const CARD_TOP_GAP = 10;
+const CARD_GAP = 14;
+const SPOTLIGHT_PADDING = 6;
+
+/** Close to the library's glide easing, cubic-bezier(0.4, 0, 0.2, 1). */
+function easeInOut(t: number) {
+  return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+}
+
+/** How far to scroll `column` to center `el` in it, kept within the column's scroll range.
+ *  0 for a target in the sticky header or footer, which the scroll doesn't move. A target
+ *  taller than the space between the header and the footer can't be centered: as in the
+ *  prototype, its top goes just below the card, which sits above it below the header. */
+function scrollDistance(
+  column: HTMLElement,
+  el: HTMLElement,
+  card: HTMLElement | null,
+) {
+  if (el.closest(".dg-header, .dg-footer")) return 0;
+  const c = column.getBoundingClientRect();
+  const r = el.getBoundingClientRect();
+  const header = column.querySelector("header")?.offsetHeight ?? 0;
+  const footer = column.querySelector("footer")?.offsetHeight ?? 0;
+  let wanted: number;
+  if (r.height > c.height - header - footer) {
+    // The card's top padding, the card, the card's gap and the spotlight's padding, so
+    // the card fits above the spotlight.
+    const topAt =
+      c.top +
+      header +
+      CARD_TOP_GAP +
+      (card?.offsetHeight ?? 0) +
+      CARD_GAP +
+      SPOTLIGHT_PADDING;
+    wanted = r.top - topAt;
+  } else {
+    wanted = r.top + r.height / 2 - (c.top + c.height / 2);
+  }
+  const max = column.scrollHeight - column.clientHeight;
+  const to = Math.min(max, Math.max(0, column.scrollTop + wanted));
+  return to - column.scrollTop;
+}
+
 /** A narrow mock of the DataGOAT app column (dark, sticky heading, controls of several
  *  sizes, one panel taller than the viewport) with a DataGOAT-style tour over it, and a
  *  toggle per feature so each can be tried alone and together. */
@@ -74,9 +130,21 @@ export function DataGoatTourSection() {
   const [blockPage, setBlockPage] = useState(true);
   const [perch, setPerch] = useState(true);
   const [entrance, setEntrance] = useState(true);
+  const [delay, setDelay] = useState(false);
   const [pageClicks, setPageClicks] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
 
+  // The demo's scroll, waiting for its delay or running. The app owns it: the library never
+  // starts or cancels it.
+  const scrollRef = useRef<{ timer: number; frame: number } | null>(null);
+  const cancelScroll = () => {
+    if (!scrollRef.current) return;
+    window.clearTimeout(scrollRef.current.timer);
+    cancelAnimationFrame(scrollRef.current.frame);
+    scrollRef.current = null;
+  };
+
+  // destroy() cancels the scroll too, through onDestroyed.
   useEffect(() => () => engineRef.current?.destroy(), []);
 
   // Count clicks that reach the mock page, to show that "Block page" stops them.
@@ -97,6 +165,42 @@ export function DataGoatTourSection() {
     if (!menu || !log || !stats || !history || !save) return;
     engineRef.current?.destroy();
     setMessage(null);
+    // With "Delay step changes" on: scroll the column itself, and ask the library to hold
+    // the spotlight and the card for DELAY_MS first. Only when `canDelay` says the library
+    // will honor it (not on the tour's first step, nor outside the full-width layout), and
+    // not when the scroll isn't animated. Otherwise the scroll starts right away.
+    const scrollToTarget = (
+      el: HTMLElement,
+      { smooth, getPopover, canDelay }: ScrollToTargetContext,
+    ) => {
+      cancelScroll();
+      const column = columnRef.current;
+      if (!column) return undefined;
+      const distance = scrollDistance(column, el, getPopover());
+      const wait = canDelay && smooth ? DELAY_MS : 0;
+      const duration = smooth ? SCROLL_MS : 0;
+      const from = column.scrollTop;
+      const pending = { timer: 0, frame: 0 };
+      scrollRef.current = pending;
+      const run = () => {
+        const start = performance.now();
+        const step = () => {
+          const t =
+            duration > 0
+              ? Math.min(1, (performance.now() - start) / duration)
+              : 1;
+          column.scrollTop = from + distance * easeInOut(t);
+          if (t < 1) pending.frame = requestAnimationFrame(step);
+          else if (scrollRef.current === pending) scrollRef.current = null;
+        };
+        step();
+      };
+      if (wait > 0) pending.timer = window.setTimeout(run, wait);
+      else run();
+      return wait > 0
+        ? { distance, duration, delay: wait }
+        : { distance, duration };
+    };
     const engine = createCoachmarksEngine({
       ...defaults,
       showProgress: true,
@@ -113,20 +217,26 @@ export function DataGoatTourSection() {
             fullWidth: {
               topPadding:
                 (columnRef.current?.querySelector("header")?.offsetHeight ??
-                  0) + 10,
+                  0) + CARD_TOP_GAP,
+              gap: CARD_GAP,
             },
           }
         : {}),
-      spotlight,
+      spotlight: spotlight ? { padding: SPOTLIGHT_PADDING } : false,
       blockPage,
       perch: perch ? <PerchPlaceholder /> : undefined,
       entrance,
+      ...(delay ? { scrollToTarget } : {}),
+      // A step change or the tour's end cancels the demo's scroll, as a real app must:
+      // a step with no target makes no scrollToTarget call.
+      onDeselected: cancelScroll,
       onPreviousFromFirstStep: () => {
         engine.destroy();
         setMessage("Back to the help card (onPreviousFromFirstStep).");
       },
       onCancelRequested: () => engine.destroy(),
       onDestroyed: () => {
+        cancelScroll();
         engineRef.current = null;
       },
     });
@@ -200,7 +310,10 @@ export function DataGoatTourSection() {
         Opening this section switches to the <code>datagoat</code> theme. The
         tour runs over the mock app column below. Step 3 has no target. The
         full-width card is measured against the column; change its width or
-        center it while the tour is open to see the card follow.
+        center it while the tour is open to see the card follow. With "Delay
+        step changes" on, the demo scrolls the column itself and, on each Next
+        or Back, the spotlight and the card wait 300ms (where the goat would
+        crouch), then move together as the scroll starts.
       </p>
       <div className="demo-controls">
         <button type="button" className="demo-target" onClick={startTour}>
@@ -280,6 +393,14 @@ export function DataGoatTourSection() {
             onChange={(e) => setEntrance(e.target.checked)}
           />
           Entrance (needs Full width)
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={delay}
+            onChange={(e) => setDelay(e.target.checked)}
+          />
+          Delay step changes (300ms, needs Full width)
         </label>
       </div>
       <p className="dg-message" aria-live="polite">

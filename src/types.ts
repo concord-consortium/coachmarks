@@ -153,6 +153,11 @@ export interface ScrollToTargetContext {
   /** The primary popover element. It is in the page, with the step's content, by the time
    *  `scrollToTarget` is called. */
   getPopover: () => HTMLElement | null;
+  /** Whether a `delay` in the result will be honored: true with `layout: "full-width"`
+   *  once a card has been placed since `drive()` or `highlight()`. False on a tour's first
+   *  step, in `highlight()`, and in other layouts, where there is no previous position to
+   *  hold. When it's false, don't return a delay, and start your scroll right away. */
+  canDelay: boolean;
 }
 
 /** What `EngineOptions.scrollToTarget` may return: the scroll it is about to do. With
@@ -164,6 +169,12 @@ export interface ScrollToTargetResult {
   distance: number;
   /** How long the scroll takes, in ms. 0 for a scroll that is instant or not done. */
   duration: number;
+  /** How long the spotlight, its perch and the card wait before they move to the new step,
+   *  in ms. They hold where the previous step left them, then glide all at once. The card
+   *  shows the new step's content at once. Your own scroll should start after the same
+   *  delay; the library doesn't start or cancel it. Ignored when `ctx.canDelay` is false
+   *  or when it isn't a finite number above 0. Capped at 2000. */
+  delay?: number;
 }
 
 export interface EngineOptions {
@@ -255,7 +266,11 @@ export interface EngineOptions {
    *  nothing, and a step's card instead waits for its target to stop moving (up to 1s)
    *  before it is placed, so the scroll should finish within that time. Other layouts ignore
    *  the return value. In any layout, a return value that isn't `{ distance, duration }` is
-   *  ignored. */
+   *  ignored.
+   *
+   *  Add `delay` to the result to hold the spotlight and the card for that long first; see
+   *  `ScrollToTargetResult.delay`. Then start your scroll after the delay, and cancel it
+   *  yourself if the step changes (`onDeselected`) or the tour ends (`onDestroyed`). */
   scrollToTarget?:
     | ((el: HTMLElement, ctx: ScrollToTargetContext) => void)
     // Two function types: only one whose return type is exactly `void` accepts a callback

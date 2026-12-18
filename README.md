@@ -124,7 +124,7 @@ window.addEventListener("scroll", () => {
 - `"group"`: any close button cancels the entire step (today's single-popover
   Close behavior). `onPopoverDismissed` does not fire.
 
-`onHighlightStarted` and `onDeselected` fire **once per step**, not once per popover.
+`onHighlightStarted` and `onDeselected` fire **once per step entry**, not once per popover.
 
 ## Recommended React wrapper pattern
 
@@ -255,7 +255,7 @@ engine.drive([
   tours, whose steps need the page.
 - **Your own scrolling** (`scrollToTarget`): the library scrolls each step's target into
   view with `scrollIntoView({ block: "nearest" })`. Pass `scrollToTarget(el, { smooth,
-  getPopover })` to do it yourself instead, for example to put the target a third of the
+  getPopover, canDelay })` to do it yourself instead, for example to put the target a third of the
   way down a scrolling column. It's called once per anchored step entry, for the primary
   popover's target. In a group step, companion popovers are **not** scrolled into view
   when this is set; without it, each popover's target is. `smooth` is
@@ -284,6 +284,45 @@ engine.drive([
     const distance = howFarToScroll(el); // px; positive scrolls the content up
     scrollColumnBy(distance, smooth ? 420 : 0);
     return { distance, duration: smooth ? 420 : 0 };
+  },
+  ```
+
+  Add `delay` (ms) to hold the spotlight, its perch and the card where the previous step
+  left them for that long, then start them together. DataGOAT uses it to let its goat
+  crouch before it jumps to the next target. The card shows the new step's content at
+  once. `distance` and `duration` mean what they mean without a delay.
+
+  - The library delays only its own spotlight, perch and card. **Your scroll is yours to
+    time:** measure the distance when `scrollToTarget` is called, then start the scroll
+    after the same delay, with your own timer. The two start at about the same moment, not
+    in a guaranteed same frame.
+  - **Cancel your pending or running scroll yourself** when the step changes or the tour
+    ends: in `onDeselected` (it fires whenever a step is left, including for a step with no
+    target, which makes no `scrollToTarget` call), on your next `scrollToTarget` call, and
+    in `onDestroyed`. If the tour leaves a step and comes back to it in one call
+    (`moveNext(); movePrevious();`), `scrollToTarget` is called again for it.
+  - **Check `canDelay`.** It's false on a tour's first step (the first card placed since
+    `drive()` or `highlight()`), in `highlight()`, and in other layouts, where there is no
+    previous position to hold. A `delay` is ignored then, so don't return one, and start
+    your scroll right away.
+  - It's ignored when it isn't a finite number above 0, and capped at 2000. The library
+    honors it under `prefers-reduced-motion` and `animate: false`; whether to ask for one
+    then is up to you (`smooth` is false under reduced motion).
+  - A new step during the delay drops the pending start; that step's own result decides
+    what happens next. `onHighlightStarted` fires after the delay, once the card is placed.
+
+  ```ts
+  let pending = 0;
+  const cancelScroll = () => window.clearTimeout(pending); // and stop a running scroll
+  // engine options:
+  onDeselected: cancelScroll,
+  onDestroyed: cancelScroll,
+  scrollToTarget: (el, { smooth, canDelay }) => {
+    cancelScroll();
+    const distance = howFarToScroll(el);
+    const delay = smooth && canDelay ? 300 : 0;
+    pending = window.setTimeout(() => scrollColumnBy(distance, smooth ? 420 : 0), delay);
+    return { distance, duration: smooth ? 420 : 0, ...(delay ? { delay } : {}) };
   },
   ```
 
@@ -402,7 +441,7 @@ Returns an `EngineHandle`. All options are optional.
 - `allowClose?: boolean` — allow close via button or Escape. Default `true`.
 - `animate?: boolean` — `false` disables popover animations.
 - `smoothScroll?: boolean` — smooth `scrollIntoView`. Default `true`. Forced to `auto` under `prefers-reduced-motion: reduce`.
-- `scrollToTarget?: (el, { smooth, getPopover }) => { distance, duration } | void` — replace the step-entry scroll with your own. Called for the primary popover's target only; companion popovers in a group step aren't scrolled when it's set. With `layout: "full-width"`, return the scroll you are about to do, so the spotlight and the card move with it. See [Full-width tours with a spotlight](#full-width-tours-with-a-spotlight).
+- `scrollToTarget?: (el, { smooth, getPopover, canDelay }) => { distance, duration, delay? } | void` — replace the step-entry scroll with your own. Called for the primary popover's target only; companion popovers in a group step aren't scrolled when it's set. With `layout: "full-width"`, return the scroll you are about to do, so the spotlight and the card move with it. Add `delay` (ms) to hold them that long first; you then start your scroll after the delay and cancel it yourself if the step changes or the tour ends. `canDelay` says whether a delay will be honored (not on a tour's first step or in `highlight()`). See [Full-width tours with a spotlight](#full-width-tours-with-a-spotlight).
 - `popoverOffset?: number` — distance (px) between anchor and popover. Default `10`.
 - `draggable?: boolean` — allow pointer drag on anchored popovers. Default `true`. A draggable popover sets `touch-action: none`, so a pan or pinch-zoom that starts on it drags the popover instead.
 
