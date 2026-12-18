@@ -948,6 +948,22 @@ describe('layout: "full-width" with a scrollToTarget that says what it will do',
     expect(calls).toEqual(["a1", "a1"]);
   });
 
+  it("moves the card in the same task as the spotlight when the scroll is asked for again", async () => {
+    const { engine } = await driveTwo();
+    await next(engine);
+    await scrollTo(300);
+    await settle();
+    // The user scrolls step 2's target away again, then the app moves away and back in one
+    // go. The scroll asked for again brings the target back to 300.
+    await scrollTo(700);
+    await settle();
+    const moved = await inOneTask(() => {
+      engine.movePrevious();
+      engine.moveNext();
+    });
+    expect(moved).toEqual({ spot: "294px", card: "360px" });
+  });
+
   describe("when scrollToTarget returns nothing, or not { distance, duration }", () => {
     const ignored: [string, CreateCoachmarksEngineArgs["scrollToTarget"]][] = [
       ["nothing", () => undefined],

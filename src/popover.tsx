@@ -861,12 +861,17 @@ function PopoverContent({
   const predictionFor = useStore(store, (s) =>
     isPrimary ? (s.predictionFor ?? null) : null,
   );
+  // The placement effect below doesn't run again for this either: nothing it depends on has
+  // changed. This count, raised after each call made here, makes it run, so the card uses
+  // the new prediction in the same task as the spotlight. Kept with `useSyncState` for that.
+  const [replays, setReplays] = useSyncState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: predictionFor going null is the trigger.
   useEffect(() => {
     if (!fullWidth || store.getSnapshot().predictionFor != null) return;
     if (scrolledToTargetFor.current !== stepKey) return;
     scrolledToTargetFor.current = null;
     callScrollToTarget();
+    setReplays((n) => n + 1);
   }, [fullWidth, predictionFor, stepKey, store]);
 
   // refresh() consumption — re-run floating-ui positioning.
@@ -937,7 +942,7 @@ function PopoverContent({
   // the slide have ended. Then it is placed once more, with no slide, to correct any error.
   // With a `delay`, the card stays where it was (showing the new content) until the
   // prediction has started; the effect re-runs then and places it as above.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: stepKey restarts the hold; awaitingStart re-runs it at the delay's end.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: stepKey restarts the hold; awaitingStart re-runs it at the delay's end; replays re-runs it when the scroll is asked for again.
   useEffect(() => {
     if (!boundaryEl || !popoverEl) return;
     const anchoredSpec = isAnchored(spec) ? spec : null;
@@ -1065,6 +1070,7 @@ function PopoverContent({
     fwTopPadding,
     canSlide,
     awaitingStart,
+    replays,
   ]);
 
   // refresh() re-places the card at once. It doesn't restart the step-entry hold: an app
